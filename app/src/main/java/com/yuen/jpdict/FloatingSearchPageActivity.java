@@ -21,7 +21,6 @@ abstract class FloatingSearchPageActivity extends Activity {
     private OnBackInvokedCallback pageBack;
     private View root;
     private boolean finishing;
-
     @Override protected void onCreate(Bundle state) {
         AppTheme.prepare(this);
         super.onCreate(state);
@@ -35,11 +34,9 @@ abstract class FloatingSearchPageActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, pageBack);
         }
     }
-
     protected final LinearLayout createPage(String title, boolean close) {
         return createPage(title, close, 48);
     }
-
     protected final LinearLayout createPage(String title, boolean close, int toolbarHeightDp) {
         AppTheme.window(this, AppTheme.PAGE);
         LinearLayout root = new LinearLayout(this);
@@ -71,7 +68,7 @@ abstract class FloatingSearchPageActivity extends Activity {
     }
 
     boolean beginFinish() { if (finishing) return false; finishing = true; return true; }
-    @android.annotation.RequiresApi(34) private OnBackInvokedCallback swipeBack() {
+    @android.annotation.SuppressLint("NewApi") private OnBackInvokedCallback swipeBack() {
         return new OnBackAnimationCallback() {
             @Override public void onBackProgressed(BackEvent e) {
                 if (root == null || finishing) return;
