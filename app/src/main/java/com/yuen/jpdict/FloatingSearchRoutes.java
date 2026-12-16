@@ -93,7 +93,6 @@ final class FloatingSearchRoutes {
 
     static void finishPage(Activity a) {
         if (a instanceof FloatingSearchPageActivity && !((FloatingSearchPageActivity)a).beginFinish()) return;
-        Runnable done = () -> { if (!a.isFinishing() && !a.isDestroyed()) { a.finish(); a.overridePendingTransition(0, 0); } };
         Intent s = a.getIntent();
         if (s != null && !s.getBooleanExtra(EXTRA_RETURN_TO_SETTINGS, false) && s.getBooleanExtra(EXTRA_RESTORE_SEARCH, false)) {
             boolean priv = s.getBooleanExtra(EXTRA_PRIVATE_MODE, false);
@@ -105,10 +104,10 @@ final class FloatingSearchRoutes {
                     .putExtra(FloatingService.EXTRA_HOST_SESSION, s.getStringExtra(FloatingService.EXTRA_HOST_SESSION))
                     .putExtra(FloatingService.EXTRA_RETURN_TO_SEARCH, true);
             if (!priv) search.putExtra(FloatingService.EXTRA_SEARCH_QUERY, q == null ? "" : q);
-            if (FloatingService.dispatchDirect(search, done)) return;
-            startService(a, search);
+            if (!FloatingService.dispatchDirect(search)) startService(a, search);
         }
-        done.run();
+        a.finish();
+        a.overridePendingTransition(0, 0);
     }
 
     static void afterFrameCommit(View v, Runnable r) {

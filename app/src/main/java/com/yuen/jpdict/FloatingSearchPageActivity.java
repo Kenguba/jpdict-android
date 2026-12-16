@@ -70,12 +70,11 @@ abstract class FloatingSearchPageActivity extends Activity {
     boolean beginFinish() { if (finishing) return false; finishing = true; return true; }
     @android.annotation.SuppressLint("NewApi") private OnBackInvokedCallback swipeBack() {
         return new OnBackAnimationCallback() {
+            @Override public void onBackStarted(BackEvent e) { if (root != null && root.getTranslationX() != 0) root.animate().cancel(); }
             @Override public void onBackProgressed(BackEvent e) {
                 if (root == null || finishing) return;
                 float p = Math.max(0, Math.min(1, e.getProgress()));
-                root.animate().cancel();
                 root.setTranslationX((e.getSwipeEdge() == BackEvent.EDGE_RIGHT ? -0.12f : 0.12f) * root.getWidth() * p);
-                root.setAlpha(1f - 0.12f * p);
             }
             @Override public void onBackCancelled() { resetSwipe(); }
             @Override public void onBackInvoked() { onBackPressed(); if (!isFinishing() && !finishing) resetSwipe(); }
@@ -83,8 +82,8 @@ abstract class FloatingSearchPageActivity extends Activity {
     }
 
     private void resetSwipe() {
-        if (root == null || (root.getTranslationX() == 0 && root.getAlpha() == 1)) return;
-        root.animate().translationX(0).alpha(1).setDuration(180).setInterpolator(new PathInterpolator(0.2f, 0, 0, 1)).start();
+        if (root == null || root.getTranslationX() == 0) return;
+        root.animate().translationX(0).setDuration(180).setInterpolator(new PathInterpolator(0.2f, 0, 0, 1)).start();
     }
 
     @Override public void setContentView(View view) {
@@ -115,7 +114,7 @@ abstract class FloatingSearchPageActivity extends Activity {
             Intent shown = new Intent(this, FloatingService.class).setAction(FloatingSearchRoutes.ACTION_PAGE_READY)
                     .putExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST, req);
             if (c.hasExtra(FloatingService.EXTRA_HOST_SESSION)) shown.putExtra(FloatingService.EXTRA_HOST_SESSION, c.getStringExtra(FloatingService.EXTRA_HOST_SESSION));
-            if (!FloatingService.dispatchDirect(shown, null)) FloatingSearchRoutes.startService(this, shown);
+            if (!FloatingService.dispatchDirect(shown)) FloatingSearchRoutes.startService(this, shown);
         });
     }
 

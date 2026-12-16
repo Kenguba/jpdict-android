@@ -1925,46 +1925,31 @@ public class FloatingService extends Service {
         }
     }
 
-    static boolean dispatchDirect(Intent i, Runnable cb) {
+    static boolean dispatchDirect(Intent i) {
         FloatingService s = active;
         if (s == null) return false;
-        Runnable r = () -> { if ((active != s || !s.handleCommand(i, cb)) && cb != null) cb.run(); };
-        if (Looper.myLooper() == Looper.getMainLooper()) r.run(); else s.main.post(r);
+        if (Looper.myLooper() == Looper.getMainLooper()) s.handleCommand(i, true);
+        else s.main.post(() -> { if (active == s) s.handleCommand(i, true); });
         return true;
     }
 
-    private boolean revealSearch(Runnable cb) {
-        View v = searchPanel;
-        if (v == null) return false;
-        boolean vis = v.getVisibility() == View.VISIBLE;
-        v.setVisibility(View.VISIBLE);
-        int g = ++resumeGen;
-        Runnable res = () -> { if (g == resumeGen && v == searchPanel && v instanceof FloatingSearchView) ((FloatingSearchView)v).resumeAfterLookup(); };
-        if (cb == null) { res.run(); return false; }
-        boolean[] done = {false};
-        Runnable end = () -> { if (done[0]) return; done[0] = true; cb.run(); v.postOnAnimation(res); };
-        if (vis || !v.isAttachedToWindow()) end.run();
-        else { v.invalidate(); FloatingSearchRoutes.afterFrameCommit(v, end); main.postDelayed(end, 120); }
-        return true;
-    }
+    @Override public int onStartCommand(Intent i, int f, int id) { handleCommand(i, false); return START_STICKY; }
 
-    @Override public int onStartCommand(Intent i, int f, int id) { handleCommand(i, null); return START_STICKY; }
-
-    private boolean handleCommand(Intent intent, Runnable onVisible) {
+    private void handleCommand(Intent intent, boolean direct) {
         android.os.IBinder token = intent == null || intent.getExtras() == null ? null
                 : intent.getExtras().getBinder(EXTRA_SEARCH_HOST_TOKEN);
         if (intent != null && ACTION_SEARCH_HOST_READY.equals(intent.getAction())) {
             if (activeHostSession.equals(intent.getStringExtra(EXTRA_HOST_SESSION))) {
                 mountSearchPanel(token);
             }
-            return false;
+            return;
         }
         if (intent != null && ACTION_SHOW_SEARCH.equals(intent.getAction())
                 && intent.getBooleanExtra(EXTRA_LOOKUP_HOSTED, false)
                 && !intent.hasExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST)) {
             String request = intent.getStringExtra(FloatingSearchRoutes.EXTRA_EXPERIENCE);
             if (request != null && !request.isEmpty() && !request.equals(pendingDrawerExperience)) {
-                finishDrawerExperience(request, false); return false;
+                finishDrawerExperience(request, false); return;
             }
         }
         if (intent != null && (ACTION_SHOW_SEARCH.equals(intent.getAction()) || ACTION_LOOKUP_DISMISS.equals(intent.getAction()))
@@ -1974,7 +1959,7 @@ public class FloatingService extends Service {
                     || (!pendingSearchPageHostSession.isEmpty()
                         && !pendingSearchPageHostSession.equals(intent.getStringExtra(EXTRA_HOST_SESSION))))) {
             finishDrawerExperience(intent.getStringExtra(FloatingSearchRoutes.EXTRA_EXPERIENCE), false);
-            return false;
+            return;
         }
         if (intent != null && intent.getStringExtra(EXTRA_HOST_SESSION) != null) {
             String session = intent.getStringExtra(EXTRA_HOST_SESSION);
@@ -1982,7 +1967,7 @@ public class FloatingService extends Service {
                     || ACTION_LOOKUP_BACK.equals(intent.getAction());
             boolean returningSearch = ACTION_SHOW_SEARCH.equals(intent.getAction()) && searchPanel != null
                     && intent.getBooleanExtra(EXTRA_RETURN_TO_SEARCH, false);
-            if ((closing || returningSearch) && !activeHostSession.equals(session)) return false;
+            if ((closing || returningSearch) && !activeHostSession.equals(session)) return;
             if ((ACTION_SHOW_SEARCH.equals(intent.getAction())
                     || ACTION_SHOW_LOOKUP_OVERLAY.equals(intent.getAction()))
                     && intent.getBooleanExtra(EXTRA_LOOKUP_HOSTED, false)
@@ -2007,7 +1992,7 @@ public class FloatingService extends Service {
             String experience = intent.getStringExtra(FloatingSearchRoutes.EXTRA_EXPERIENCE);
             if (experience != null && !experience.isEmpty()) {
                 if (!Settings.canDrawOverlays(this)) {
-                    finishDrawerExperience(experience, false); return false;
+                    finishDrawerExperience(experience, false); return;
                 }
                 pendingDrawerExperience = experience;
                 searchKeyboardRequested = false;
@@ -2019,11 +2004,17 @@ public class FloatingService extends Service {
             pendingSearchPageHostSession = "";
             // Search replaces the result surface, including its mask hit target
             // and Back callback. Never leave both modal overlays mounted.
-            removeLookupOverlay(true);
+            if (lookupOverlay != null) removeLookupOverlay(true);
             lookupOverlayHosted = false;
             lookupPrivateMode = false;
             mountSearchPanel(token);
-            boolean handoff = revealSearch(onVisible);
+            if (searchPanel != null) {
+                View v = searchPanel;
+                v.setVisibility(View.VISIBLE);
+                int g = ++resumeGen;
+                Runnable res = () -> { if (g == resumeGen && v == searchPanel && v instanceof FloatingSearchView) ((FloatingSearchView)v).resumeAfterLookup(); };
+                if (direct) main.postDelayed(res, 200); else res.run();
+            }
             String restoredQuery = intent.getStringExtra(EXTRA_SEARCH_QUERY);
             if (restoredQuery != null && searchPanel == null) currentSearchQuery = restoredQuery;
             if (intent.hasExtra(FloatingSearchRoutes.EXTRA_PRIVATE_MODE)) {
@@ -2040,7 +2031,7 @@ public class FloatingService extends Service {
                 }
             }
             openDrawerWhenReady();
-            if (handoff) return true;
+            return;
         }
 
         if (intent != null && ACTION_SHOW_LOOKUP_OVERLAY.equals(intent.getAction())) {
@@ -2091,7 +2082,6 @@ public class FloatingService extends Service {
             }
         }
 
-        return false;
     }
 
     @Override public void onDestroy() {
