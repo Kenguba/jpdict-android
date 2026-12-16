@@ -71,8 +71,7 @@ abstract class FloatingSearchPageActivity extends Activity {
     }
 
     boolean beginFinish() { if (finishing) return false; finishing = true; return true; }
-
-    private OnBackInvokedCallback swipeBack() {
+    @android.annotation.RequiresApi(34) private OnBackInvokedCallback swipeBack() {
         return new OnBackAnimationCallback() {
             @Override public void onBackProgressed(BackEvent e) {
                 if (root == null || finishing) return;
