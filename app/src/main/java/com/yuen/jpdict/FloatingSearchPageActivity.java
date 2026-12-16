@@ -8,7 +8,8 @@ import android.os.Build;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.view.ViewTreeObserver;
+import android.view.animation.PathInterpolator;
+import android.window.*;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.widget.LinearLayout;
@@ -17,7 +18,9 @@ import android.widget.TextView;
 /** Shared lifecycle handling for pages opened from the floating search host. */
 abstract class FloatingSearchPageActivity extends Activity {
     private BroadcastReceiver pageSessionReceiver;
-    private android.window.OnBackInvokedCallback pageBack;
+    private OnBackInvokedCallback pageBack;
+    private View root;
+    private boolean finishing;
 
     @Override protected void onCreate(Bundle state) {
         AppTheme.prepare(this);
@@ -28,9 +31,8 @@ abstract class FloatingSearchPageActivity extends Activity {
         pageSessionReceiver = FloatingSearchRoutes.pageSessionReceiver(this);
         FloatingSearchRoutes.registerPageSessionReceiver(this, pageSessionReceiver);
         if (Build.VERSION.SDK_INT >= 33) {
-            pageBack = this::onBackPressed;
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, pageBack);
+            pageBack = Build.VERSION.SDK_INT >= 34 ? swipeBack() : this::onBackPressed;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, pageBack);
         }
     }
 
@@ -68,8 +70,30 @@ abstract class FloatingSearchPageActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    boolean beginFinish() { if (finishing) return false; finishing = true; return true; }
+
+    private OnBackInvokedCallback swipeBack() {
+        return new OnBackAnimationCallback() {
+            @Override public void onBackProgressed(BackEvent e) {
+                if (root == null || finishing) return;
+                float p = Math.max(0, Math.min(1, e.getProgress()));
+                root.animate().cancel();
+                root.setTranslationX((e.getSwipeEdge() == BackEvent.EDGE_RIGHT ? -0.12f : 0.12f) * root.getWidth() * p);
+                root.setAlpha(1f - 0.12f * p);
+            }
+            @Override public void onBackCancelled() { resetSwipe(); }
+            @Override public void onBackInvoked() { onBackPressed(); if (!isFinishing() && !finishing) resetSwipe(); }
+        };
+    }
+
+    private void resetSwipe() {
+        if (root == null || (root.getTranslationX() == 0 && root.getAlpha() == 1)) return;
+        root.animate().translationX(0).alpha(1).setDuration(180).setInterpolator(new PathInterpolator(0.2f, 0, 0, 1)).start();
+    }
+
     @Override public void setContentView(View view) {
         super.setContentView(view);
+        root = view;
         notifySearchAfterFirstFrame(view);
         if (Build.VERSION.SDK_INT < 30) return;
         int left = view.getPaddingLeft(), top = view.getPaddingTop();
@@ -87,35 +111,15 @@ abstract class FloatingSearchPageActivity extends Activity {
 
     private void notifySearchAfterFirstFrame(View view) {
         Intent route = getIntent();
-        String request = route == null ? null
-                : route.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST);
-        if (request == null || request.isEmpty()) return;
-        view.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-            @Override public boolean onPreDraw() {
-                view.getViewTreeObserver().removeOnPreDrawListener(this);
-                Runnable ready = () -> {
-                    Intent current = getIntent();
-                    if (isFinishing() || isDestroyed() || current == null
-                            || !request.equals(current.getStringExtra(
-                                    FloatingSearchRoutes.EXTRA_PAGE_REQUEST))) return;
-                    Intent shown = new Intent(FloatingSearchPageActivity.this, FloatingService.class)
-                            .setAction(FloatingSearchRoutes.ACTION_PAGE_READY)
-                            .putExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST, request);
-                    if (current.hasExtra(FloatingService.EXTRA_HOST_SESSION)) {
-                        shown.putExtra(FloatingService.EXTRA_HOST_SESSION,
-                                current.getStringExtra(FloatingService.EXTRA_HOST_SESSION));
-                    }
-                    FloatingSearchRoutes.startService(FloatingSearchPageActivity.this, shown);
-                };
-                // Keep the search window covering the old page until this
-                // Activity has submitted its own first frame to the display.
-                if (Build.VERSION.SDK_INT >= 29 && view.isHardwareAccelerated()) {
-                    view.getViewTreeObserver().registerFrameCommitCallback(ready);
-                } else {
-                    view.postOnAnimation(ready);
-                }
-                return true;
-            }
+        String req = route == null ? null : route.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST);
+        if (req == null || req.isEmpty()) return;
+        FloatingSearchRoutes.afterFrameCommit(view, () -> {
+            Intent c = getIntent();
+            if (isFinishing() || isDestroyed() || c == null || !req.equals(c.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST))) return;
+            Intent shown = new Intent(this, FloatingService.class).setAction(FloatingSearchRoutes.ACTION_PAGE_READY)
+                    .putExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST, req);
+            if (c.hasExtra(FloatingService.EXTRA_HOST_SESSION)) shown.putExtra(FloatingService.EXTRA_HOST_SESSION, c.getStringExtra(FloatingService.EXTRA_HOST_SESSION));
+            if (!FloatingService.dispatchDirect(shown, null)) FloatingSearchRoutes.startService(this, shown);
         });
     }
 
@@ -125,6 +129,7 @@ abstract class FloatingSearchPageActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (root != null) root.animate().cancel();
         if (Build.VERSION.SDK_INT >= 33 && pageBack != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(pageBack);
             pageBack = null;

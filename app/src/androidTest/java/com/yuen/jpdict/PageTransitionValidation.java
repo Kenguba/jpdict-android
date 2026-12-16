@@ -282,7 +282,7 @@ final class PageTransitionValidation {
 
             for (String page : new String[]{FloatingSearchRoutes.PAGE_SETTINGS,
                     FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS, FloatingSearchRoutes.PAGE_FILES,
-                    FloatingSearchRoutes.PAGE_DICTIONARIES, FloatingSearchRoutes.PAGE_DRAWER_STYLE}) {
+                    FloatingSearchRoutes.PAGE_DICTIONARIES, FloatingSearchRoutes.PAGE_DRAWER_MODE}) {
                 Intent route = FloatingSearchRoutes.pageIntent(context, page, "draft", true, false, false, true);
                 check((route.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0,
                         "Every native page avoids a cross-window fade or translation: " + page);

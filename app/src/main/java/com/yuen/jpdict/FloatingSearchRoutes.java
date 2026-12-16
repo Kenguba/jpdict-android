@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
+import android.view.View;
+import android.view.ViewTreeObserver;
 
 import androidx.core.content.ContextCompat;
 
@@ -89,32 +91,35 @@ final class FloatingSearchRoutes {
         } catch (RuntimeException error) { pageError(activity); }
     }
 
-    static void finishPage(Activity activity) {
-        Intent source = activity.getIntent();
-        boolean returnToSettings = source != null
-                && source.getBooleanExtra(EXTRA_RETURN_TO_SETTINGS, false);
-        boolean restoreSearch = source != null
-                && source.getBooleanExtra(EXTRA_RESTORE_SEARCH, false);
-        boolean privateMode = source != null
-                && source.getBooleanExtra(EXTRA_PRIVATE_MODE, false);
-        String query = source == null ? "" : source.getStringExtra(EXTRA_RETURN_QUERY);
-
-        if (!returnToSettings && restoreSearch) {
-            Intent search = new Intent(activity, FloatingService.class)
-                    .setAction(FloatingService.ACTION_SHOW_SEARCH)
-                    .putExtra(FloatingService.EXTRA_LOOKUP_HOSTED,
-                            source.getBooleanExtra(EXTRA_HOSTED_SEARCH, false))
-                    .putExtra(EXTRA_PRIVATE_MODE, privateMode);
-            search.putExtra(EXTRA_PAGE_REQUEST, source.getStringExtra(EXTRA_PAGE_REQUEST))
-                    .putExtra(FloatingService.EXTRA_HOST_SESSION, source.getStringExtra(FloatingService.EXTRA_HOST_SESSION))
+    static void finishPage(Activity a) {
+        if (a instanceof FloatingSearchPageActivity && !((FloatingSearchPageActivity)a).beginFinish()) return;
+        Runnable done = () -> { if (!a.isFinishing() && !a.isDestroyed()) { a.finish(); a.overridePendingTransition(0, 0); } };
+        Intent s = a.getIntent();
+        if (s != null && !s.getBooleanExtra(EXTRA_RETURN_TO_SETTINGS, false) && s.getBooleanExtra(EXTRA_RESTORE_SEARCH, false)) {
+            boolean priv = s.getBooleanExtra(EXTRA_PRIVATE_MODE, false);
+            String q = s.getStringExtra(EXTRA_RETURN_QUERY);
+            Intent search = new Intent(a, FloatingService.class).setAction(FloatingService.ACTION_SHOW_SEARCH)
+                    .putExtra(FloatingService.EXTRA_LOOKUP_HOSTED, s.getBooleanExtra(EXTRA_HOSTED_SEARCH, false))
+                    .putExtra(EXTRA_PRIVATE_MODE, priv)
+                    .putExtra(EXTRA_PAGE_REQUEST, s.getStringExtra(EXTRA_PAGE_REQUEST))
+                    .putExtra(FloatingService.EXTRA_HOST_SESSION, s.getStringExtra(FloatingService.EXTRA_HOST_SESSION))
                     .putExtra(FloatingService.EXTRA_RETURN_TO_SEARCH, true);
-            if (!privateMode) {
-                search.putExtra(FloatingService.EXTRA_SEARCH_QUERY, query == null ? "" : query);
-            }
-            startService(activity, search);
+            if (!priv) search.putExtra(FloatingService.EXTRA_SEARCH_QUERY, q == null ? "" : q);
+            if (FloatingService.dispatchDirect(search, done)) return;
+            startService(a, search);
         }
-        activity.finish();
-        activity.overridePendingTransition(0, 0);
+        done.run();
+    }
+
+    static void afterFrameCommit(View v, Runnable r) {
+        v.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                ViewTreeObserver o = v.getViewTreeObserver(); o.removeOnPreDrawListener(this);
+                if (Build.VERSION.SDK_INT >= 29 && v.isHardwareAccelerated()) o.registerFrameCommitCallback(r);
+                else v.postOnAnimation(r);
+                return true;
+            }
+        });
     }
 
     static void experienceDrawer(Activity activity) {
