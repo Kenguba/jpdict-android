@@ -29,6 +29,10 @@ abstract class FloatingSearchPageActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         pageSessionReceiver = FloatingSearchRoutes.pageSessionReceiver(this);
         FloatingSearchRoutes.registerPageSessionReceiver(this, pageSessionReceiver);
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0);
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0);
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             pageBack = Build.VERSION.SDK_INT >= 34 ? swipeBack() : this::onBackPressed;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, pageBack);

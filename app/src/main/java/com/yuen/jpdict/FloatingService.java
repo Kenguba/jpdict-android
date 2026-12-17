@@ -741,7 +741,7 @@ public class FloatingService extends Service {
         int maxX = Math.max(0, screen.widthPixels - bubbleLp.width);
         int maxY = Math.max(0, screen.heightPixels - bubbleLp.height);
         bubbleLp.x = Math.max(0, Math.min(sp.getInt("x", Math.max(0, maxX - dp(20))), maxX));
-        bubbleLp.y = Math.max(0, Math.min(sp.getInt("y", Math.max(dp(120), screen.heightPixels / 2)), maxY));
+        bubbleLp.y = Math.max(0, Math.min(sp.getInt("y", dp(120)), maxY));
         if (save) saveBubblePos();
     }
 
