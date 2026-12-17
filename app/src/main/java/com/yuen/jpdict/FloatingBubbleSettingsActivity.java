@@ -13,6 +13,7 @@ public final class FloatingBubbleSettingsActivity extends FloatingSearchPageActi
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+PerfProbe.act(getIntent()); // PERF-PROBE
         LinearLayout root = createPage("悬浮按钮", false, 44);
         settingsView = mount(root, this, state == null ? null : state.getBundle("bubble_draft"), config -> {
             if (previewing) FloatingBubbleAppearance.preview(this, this, config);

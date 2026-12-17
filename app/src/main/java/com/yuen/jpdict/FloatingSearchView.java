@@ -350,6 +350,7 @@ final class FloatingSearchView extends FrameLayout {
                         state.isPrivateMode());
             }
             public void onBubbleSettings() {
+PerfProbe.enter("drawer"); // PERF-PROBE
                 setDrawerOpen(false);
                 callback.onOpenPage(FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS,
                         state.isPrivateMode());
@@ -1242,6 +1243,7 @@ final class FloatingSearchView extends FrameLayout {
     }
 
     private void openPage(String page) {
+if (FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS.equals(page)) PerfProbe.enter("pill"); // PERF-PROBE
         hideKeyboard();
         closeMenu();
         callback.onOpenPage(page, state.isPrivateMode());

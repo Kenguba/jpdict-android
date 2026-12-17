@@ -75,13 +75,20 @@ abstract class FloatingSearchPageActivity extends Activity {
     @android.annotation.SuppressLint("NewApi")
     static OnBackInvokedCallback swipeBack(ViewTarget target, Runnable onBack) {
         return new OnBackAnimationCallback() {
-            @Override public void onBackStarted(BackEvent e) { View v = target.get(); if (v != null && v.getTranslationX() != 0) v.animate().cancel(); }
+            @Override public void onBackStarted(BackEvent e) {
+PerfProbe.swS(e.getSwipeEdge()); // PERF-PROBE
+            View v = target.get(); if (v != null && v.getTranslationX() != 0) v.animate().cancel(); }
             @Override public void onBackProgressed(BackEvent e) {
                 View v = target.get(); if (v == null) return;
                 v.setTranslationX((e.getSwipeEdge() == BackEvent.EDGE_RIGHT ? -0.12f : 0.12f) * v.getWidth() * Math.max(0, Math.min(1, e.getProgress())));
+PerfProbe.swP(v.getTranslationX()); // PERF-PROBE
             }
-            @Override public void onBackCancelled() { resetSwipe(target.get()); }
-            @Override public void onBackInvoked() { View v = target.get(); onBack.run(); if (v != null && v == target.get()) resetSwipe(v); }
+            @Override public void onBackCancelled() {
+PerfProbe.swE("SWIPE_CANCEL"); // PERF-PROBE
+            resetSwipe(target.get()); }
+            @Override public void onBackInvoked() {
+PerfProbe.swE("SWIPE_INVOKED"); // PERF-PROBE
+            View v = target.get(); onBack.run(); if (v != null && v == target.get()) resetSwipe(v); }
         };
     }
 

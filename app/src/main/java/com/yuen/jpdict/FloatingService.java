@@ -649,6 +649,7 @@ public class FloatingService extends Service {
     }
 
     private void handleSearchBack() {
+PerfProbe.log("BACK S_INV ov="+overlayHost.hasPage()); // PERF-PROBE
         if (searchPanel instanceof FloatingSearchView) ((FloatingSearchView)searchPanel).handleBack();
         else removeSearchPanel();
     }
@@ -1842,6 +1843,7 @@ public class FloatingService extends Service {
                         android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback);
                 searchBackDispatcher = dispatcher;
                 searchBackCallback = callback;
+PerfProbe.log("BACK S_REG api="+Build.VERSION.SDK_INT+" ov="+overlayHost.hasPage()); // PERF-PROBE
             } catch (Throwable t) {
                 recordHandledCrash("registerSearchBackCallback", t);
             }
@@ -1935,19 +1937,25 @@ public class FloatingService extends Service {
     }
 
     private boolean openOverlay(String page, Bundle saved) {
+if (OverlayPageHost.supports(page)) PerfProbe.chk(page,searchPanel instanceof FloatingSearchView,searchPanelHosted,LookupLinkActivity.active(activeHostSession)!=null); // PERF-PROBE
         if (!(searchPanel instanceof FloatingSearchView) || !searchPanelHosted || !OverlayPageHost.supports(page)) return false;
         LookupLinkActivity host = LookupLinkActivity.active(activeHostSession);
         if (host == null) return false;
+long pT1 = PerfProbe.n(); // PERF-PROBE
         searchKeyboardRequested = false; rootSearchForLookup();
+PerfProbe.s("T1_PREP",pT1); // PERF-PROBE
         if (overlayHost.open((FloatingSearchView) searchPanel, host, page, saved, this::onOverlayClosed)) { setSearchFocusable(true); return true; }
         ((FloatingSearchView) searchPanel).resumeAfterLookup();
         return false;
     }
 
     private void onOverlayClosed() {
+long pB4 = PerfProbe.n(); // PERF-PROBE
         if (searchPanel != null) try { ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(searchPanel.getWindowToken(), 0); } catch (Exception ignored) {}
         setSearchFocusable(false);
+long pB5=PerfProbe.s("B4_IME",pB4); // PERF-PROBE
         if (searchPanel instanceof FloatingSearchView) ((FloatingSearchView) searchPanel).resumeAfterLookup();
+PerfProbe.s("B5_RES",pB5); PerfProbe.f(searchPanel,"B6_FRM"); // PERF-PROBE
     }
 
     static void deliverOverlayResult(String s, int q, int r, Intent d) {

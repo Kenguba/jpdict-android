@@ -257,6 +257,7 @@ public final class LookupLinkActivity extends Activity {
 
         clearSystemBack();
         backCallback = () -> {
+PerfProbe.log("BACK H_INV s="+showingSearch+" f="+pageInFront); // PERF-PROBE
             markHostAction("HOST_ON_BACK_INVOKED");
             requestLookupBack();
         };
