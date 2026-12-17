@@ -37,14 +37,6 @@ final class FloatingSearchRoutes {
 
     private FloatingSearchRoutes() {}
 
-    static void openFromSearch(Context context, String page, boolean privateMode) {
-        Intent request = new Intent(context, FloatingService.class)
-                .setAction(ACTION_OPEN_PAGE)
-                .putExtra(EXTRA_PAGE, page)
-                .putExtra(EXTRA_PRIVATE_MODE, privateMode);
-        startService(context, request);
-    }
-
     static Intent pageIntent(Context context, String page, String query,
             boolean restoreSearch, boolean returnToSettings, boolean privateMode,
             boolean hostedSearch) {

@@ -120,6 +120,7 @@ public final class LookupLinkActivity extends Activity {
         pendingForward = state != null && showingSearch
                 ? new Intent(this, LookupLinkActivity.class)
                         .putExtra(FloatingService.EXTRA_HOST_SEARCH, true)
+                        .putExtra(FloatingService.EXTRA_HOST_RECREATED, true)
                 : getIntent();
     }
 
@@ -228,7 +229,10 @@ public final class LookupLinkActivity extends Activity {
         LookupLinkActivity a = activeHost == null ? null : activeHost.get();
         return a != null && a.hostVisible && !a.isFinishing() && !a.isDestroyed() && a.hostSession.equals(s) ? a : null;
     }
-    void launchForResult(Runnable r) { pageInFront = true; r.run(); }
+    void launchForResult(Runnable r) {
+        pageInFront = true;
+        try { r.run(); } catch (RuntimeException e) { pageInFront = false; throw e; }
+    }
     @Override protected void onActivityResult(int q, int r, Intent d) { super.onActivityResult(q, r, d); FloatingService.deliverOverlayResult(hostSession, q, r, d); }
 
     @Override protected void onDestroy() {
@@ -257,7 +261,6 @@ public final class LookupLinkActivity extends Activity {
 
         clearSystemBack();
         backCallback = () -> {
-PerfProbe.log("BACK H_INV s="+showingSearch+" f="+pageInFront); // PERF-PROBE
             markHostAction("HOST_ON_BACK_INVOKED");
             requestLookupBack();
         };
@@ -493,6 +496,8 @@ PerfProbe.log("BACK H_INV s="+showingSearch+" f="+pageInFront); // PERF-PROBE
             return;
         }
         Intent show = hostRequest(FloatingService.ACTION_SHOW_SEARCH)
+                .putExtra(FloatingService.EXTRA_HOST_RECREATED,
+                        source.getBooleanExtra(FloatingService.EXTRA_HOST_RECREATED, false))
                 .putExtra(FloatingService.EXTRA_RETURN_TO_SEARCH,
                         source.getBooleanExtra(FloatingService.EXTRA_RETURN_TO_SEARCH, false))
                 .putExtra(FloatingService.EXTRA_SEARCH_QUERY,

@@ -210,11 +210,15 @@ public final class FloatingBubbleAppearance {
     public static void preview(Context context,Object owner,Config config) {
         previewOwner=owner;
         if (config.matches(previewConfig)) { previewConfig=config; return; }
-        previewConfig=config; notifyChanged();
+        boolean same=previewConfig==null && context!=null && config.matches(load(context));
+        previewConfig=config;
+        if (!same) notifyChanged();
     }
     public static void endPreview(Context context,Object owner) {
         if (previewOwner!=owner) return;
-        previewOwner=null; previewConfig=null; notifyChanged();
+        Config previous=previewConfig;
+        previewOwner=null; previewConfig=null;
+        if (context==null || previous==null || !previous.matches(load(context))) notifyChanged();
     }
     public static List<Config> savedStyles(Context context) {
         SharedPreferences p=preferences(context); List<Config> result=new ArrayList<>();

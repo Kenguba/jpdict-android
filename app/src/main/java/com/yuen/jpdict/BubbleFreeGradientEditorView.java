@@ -45,8 +45,13 @@ final class BubbleFreeGradientEditorView extends LinearLayout {
     private Listener listener;
 
     BubbleFreeGradientEditorView(Context context, ColorChooser chooser) {
+        this(context, chooser, FloatingBubbleAppearance.defaultPaint(0xffffffff));
+    }
+
+    BubbleFreeGradientEditorView(Context context, ColorChooser chooser, FloatingBubbleAppearance.ColorConfig initial) {
         super(context);
         this.chooser = chooser;
+        if (initial != null) this.field = initial;
         setOrientation(VERTICAL);
         TextView caption = text("自由渐变编辑器 · 拖动颜色点", 11, AppTheme.MUTED, true);
         addView(caption, spaced(-1, -2, 10, 7));

@@ -3,39 +3,40 @@ package com.yuen.jpdict;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
 /** Dedicated appearance page for the draggable lookup bubble. */
 public final class FloatingBubbleSettingsActivity extends FloatingSearchPageActivity {
-    private FloatingBubbleSettingsView settingsView;
-    private boolean previewing;
-
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-PerfProbe.act(getIntent()); // PERF-PROBE
-        LinearLayout root = createPage("悬浮按钮", false, 44);
-        settingsView = mount(root, this, state == null ? null : state.getBundle("bubble_draft"), config -> {
-            if (previewing) FloatingBubbleAppearance.preview(this, this, config);
-        }, () -> BubbleImagePickerActivity.launch(this), () -> BubbleSvgPickerActivity.launch(this));
-        setContentView(root);
+        Bundle draft = state == null ? null : state.containsKey("appearance_v3") ? state : state.getBundle("bubble_draft");
+        mountPage(mountPage(createPage("悬浮按钮", false, 44), this, draft,
+                () -> BubbleImagePickerActivity.launch(this), () -> BubbleSvgPickerActivity.launch(this)));
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        previewing = true;
-        if (settingsView != null) FloatingBubbleAppearance.preview(this, this, settingsView.draft());
-    }
-
-    @Override protected void onPause() {
-        previewing = false;
-        FloatingBubbleAppearance.endPreview(this, this);
-        super.onPause();
-    }
-
-    @Override protected void onSaveInstanceState(Bundle state) {
-        if (settingsView != null) state.putBundle("bubble_draft", settingsView.saveDraftState());
-        super.onSaveInstanceState(state);
+    static OverlayPageHost.Page mountPage(LinearLayout root, Context c, Bundle draft,
+            Runnable pickImage, Runnable pickSvg) {
+        Object owner = new Object();
+        boolean[] active = {false};
+        FloatingBubbleSettingsView view = mount(root, c, draft,
+                cfg -> { if (active[0]) FloatingBubbleAppearance.preview(c, owner, cfg); }, pickImage, pickSvg);
+        return new OverlayPageHost.Page() {
+            @Override public View view() { return root; }
+            @Override public boolean handleBack() { return view.handleBack(); }
+            @Override public void onShow() { active[0] = true; FloatingBubbleAppearance.preview(c, owner, view.draft()); }
+            @Override public void onHide() {
+                active[0] = false; view.finishEditing(); view.dismissDialogs();
+                FloatingBubbleAppearance.endPreview(c, owner);
+            }
+            @Override public void onResult(int q, int r, Intent d) { deliverResult(c, view, q, r, d); }
+            @Override public Bundle saveState() { return view.saveDraftState(); }
+            @Override public void onClose(boolean finishing) {
+                onHide();
+                if (finishing && view.hasDirtyImages()) FloatingBubbleAppearance.cleanupImages(c, null);
+            }
+        };
     }
 
     static FloatingBubbleSettingsView mount(LinearLayout root, Context c, Bundle draft,
@@ -61,21 +62,4 @@ PerfProbe.act(getIntent()); // PERF-PROBE
             catch (IllegalArgumentException invalid) { android.widget.Toast.makeText(c, "SVG 图标无效，已保留原样式", android.widget.Toast.LENGTH_LONG).show(); }
         }
     }
-
-    @Override protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        deliverResult(this, settingsView, req, res, data);
-    }
-
-    @Override protected void onDestroy() {
-        FloatingBubbleAppearance.endPreview(this, this);
-        if (isFinishing()) FloatingBubbleAppearance.cleanupImages(this, null);
-        super.onDestroy();
-    }
-
-    @Override public void onBackPressed() {
-        if (settingsView != null && settingsView.handleBack()) return;
-        FloatingSearchRoutes.finishPage(this);
-    }
-
 }

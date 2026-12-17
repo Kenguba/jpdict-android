@@ -363,6 +363,7 @@ final class PageTransitionValidation {
         Intent broadcast, activity;
         CaptureService(Context context) { attachBaseContext(context); }
         @Override public void sendBroadcast(Intent intent) { broadcast = new Intent(intent); }
-        @Override public void startActivity(Intent intent) { activity = new Intent(intent); }
+        @Override public void startActivity(Intent i) { startActivity(i, null); }
+        @Override public void startActivity(Intent i, android.os.Bundle b) { activity = new Intent(i); }
     }
 }

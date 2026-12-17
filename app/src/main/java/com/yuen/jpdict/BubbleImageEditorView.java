@@ -28,7 +28,12 @@ final class BubbleImageEditorView extends LinearLayout {
     private boolean binding;
 
     BubbleImageEditorView(Context context) {
+        this(context, FloatingBubbleAppearance.defaults());
+    }
+
+    BubbleImageEditorView(Context context, FloatingBubbleAppearance.Config initial) {
         super(context);
+        if (initial != null) this.config = initial;
         setOrientation(VERTICAL);
         setPadding(dp(8), dp(2.5f), dp(8), dp(12));
         GradientDrawable background = new AppTheme.Shape();

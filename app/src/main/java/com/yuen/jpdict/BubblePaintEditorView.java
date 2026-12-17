@@ -76,7 +76,12 @@ final class BubblePaintEditorView extends LinearLayout {
     private AlertDialog activeDialog;
 
     BubblePaintEditorView(Context context) {
+        this(context, FloatingBubbleAppearance.defaults());
+    }
+
+    BubblePaintEditorView(Context context, FloatingBubbleAppearance.Config initial) {
         super(context);
+        if (initial != null) this.config = initial;
         setOrientation(VERTICAL);
         LinearLayout modeRow = row();
         modeRow.setPadding(dp(3), dp(3), dp(3), dp(3));
@@ -88,6 +93,7 @@ final class BubblePaintEditorView extends LinearLayout {
             modes[i].setSingleLine(true);
             modes[i].setGravity(Gravity.CENTER);
             modes[i].setFocusable(true);
+            modes[i].setBackground(background(SOFT, 11));
             modes[i].setContentDescription(labels[i] + "颜色模式");
             LayoutParams params = new LayoutParams(0, dp(36), 1);
             if (i > 0) params.leftMargin = dp(2);
@@ -136,7 +142,7 @@ final class BubblePaintEditorView extends LinearLayout {
         dial = new BubbleAngleDialView(context);
         linear.addView(dial, spaced(-1, -2, 5, 12));
         gradient.addView(linear, new LayoutParams(-1, -2));
-        free = new BubbleFreeGradientEditorView(context, this::chooseColor);
+        free = new BubbleFreeGradientEditorView(context, this::chooseColor, paint());
         gradient.addView(free, new LayoutParams(-1, -2));
         addView(gradient, new LayoutParams(-1, -2));
 
@@ -207,6 +213,9 @@ final class BubblePaintEditorView extends LinearLayout {
         }
         bind();
     }
+    void dismissDialogs() {
+        if (activeDialog != null) { activeDialog.dismiss(); activeDialog = null; }
+    }
     void finishEditing() {
         solidHex.clearFocus(); startHex.clearFocus(); endHex.clearFocus(); free.finishEditing();
         InputMethodManager manager = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -238,7 +247,7 @@ final class BubblePaintEditorView extends LinearLayout {
         for (int i = 0; i < modes.length; i++) {
             boolean active = paint.mode == i;
             modes[i].setSelected(active);
-            modes[i].setBackground(background(active ? PALE : SOFT, 11));
+            ((GradientDrawable) modes[i].getBackground()).setColor(active ? PALE : SOFT);
             AppTheme.text(modes[i], active ? BLUE : 0xff63718a);
         }
         targetLabel.setText("icon".equals(target) ? "Icon · 点背景切换" : "背景 · 点图标切换");

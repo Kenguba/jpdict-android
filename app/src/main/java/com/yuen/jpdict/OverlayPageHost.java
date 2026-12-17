@@ -1,10 +1,14 @@
 package com.yuen.jpdict;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.ContextThemeWrapper;
 import android.view.View;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.Toast;
 import java.util.ArrayList;
 
 /** Single-Surface in-layer page stack mounted inside FloatingSearchView. */
@@ -14,41 +18,87 @@ final class OverlayPageHost {
         boolean handleBack();
         default void onResult(int req, int res, Intent data) {}
         default Bundle saveState() { return null; }
-        default void onClose() {}
+        default void onShow() {}
+        default void onHide() {}
+        default void onClose(boolean finishing) { onHide(); }
+    }
+
+    interface Host {
+        LookupLinkActivity activity();
+        void openRoute(String route);
+        void experienceDrawer();
+        void onEmpty();
+    }
+
+    static final class Snapshot {
+        final ArrayList<String> routes = new ArrayList<>();
+        final ArrayList<Bundle> states = new ArrayList<>();
     }
 
     private final ArrayList<String> routes = new ArrayList<>();
     private final ArrayList<Page> pages = new ArrayList<>();
+    private LookupLinkActivity boundHost;
     private FrameLayout container;
-    private Runnable onEmpty;
+    private Host host;
+    private View exiting;
 
-    static boolean supports(String route) { return FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS.equals(route); }
+    static boolean supports(String route) {
+        return FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS.equals(route)
+                || FloatingSearchRoutes.PAGE_SETTINGS.equals(route)
+                || FloatingSearchRoutes.PAGE_DRAWER_MODE.equals(route)
+                || isFiles(route);
+    }
+
+    private static boolean isFiles(String route) {
+        return FloatingSearchRoutes.PAGE_FILES.equals(route)
+                || (route != null && route.startsWith(FloatingSearchRoutes.PAGE_FILES + "/"));
+    }
+
     boolean hasPage() { return !pages.isEmpty(); }
+    boolean sameHost(Activity a) { return pages.isEmpty() || boundHost == a; }
     View topView() { return pages.isEmpty() ? null : pages.get(pages.size() - 1).view(); }
-    String topRoute() { return routes.isEmpty() ? null : routes.get(routes.size() - 1); }
-    Bundle saveTopState() { return pages.isEmpty() ? null : pages.get(pages.size() - 1).saveState(); }
 
-    boolean open(FrameLayout c, LookupLinkActivity host, String route, Bundle saved, Runnable emptyAction) {
-        Page page = create(host, route, saved);
+    Snapshot saveStack() {
+        if (pages.isEmpty()) return null;
+        Snapshot snap = new Snapshot();
+        for (int i = 0; i < pages.size(); i++) {
+            snap.routes.add(routes.get(i));
+            snap.states.add(pages.get(i).saveState());
+        }
+        return snap;
+    }
+
+    boolean open(FrameLayout c, Host h, String route, Bundle saved) {
+        LookupLinkActivity act = h == null ? null : h.activity();
+        if (act == null) return false;
+        cancelExiting();
+        Page page = create(act, h, route, saved);
         if (page == null) return false;
-        container = c; onEmpty = emptyAction;
+        if (!pages.isEmpty()) {
+            Page prev = pages.get(pages.size() - 1);
+            prev.onHide(); prev.view().setVisibility(View.GONE);
+        }
+        container = c; host = h; boundHost = act;
         View v = page.view();
         v.setClickable(true); v.setFocusable(true);
-long pT5=PerfProbe.n(); // PERF-PROBE
         c.addView(v, new FrameLayout.LayoutParams(-1, -1));
         FloatingSearchPageActivity.applyPageInsets(v);
         routes.add(route); pages.add(page);
-PerfProbe.s("T5_ADD",pT5); PerfProbe.f(v,"T6_FRM"); // PERF-PROBE
+        page.onShow();
         return true;
     }
 
     boolean handleBack() {
         if (pages.isEmpty()) return false;
-        Page top = pages.get(pages.size() - 1);
-        if (top.handleBack()) return true;
-PerfProbe.exit("overlay"); // PERF-PROBE
-        pop();
-        if (pages.isEmpty() && onEmpty != null) onEmpty.run();
+        if (pages.get(pages.size() - 1).handleBack()) return true;
+        pop(true, true);
+        if (!pages.isEmpty()) {
+            Page next = pages.get(pages.size() - 1);
+            next.view().setVisibility(View.VISIBLE); next.onShow();
+        } else {
+            boundHost = null;
+            if (host != null) host.onEmpty();
+        }
         return true;
     }
 
@@ -56,48 +106,77 @@ PerfProbe.exit("overlay"); // PERF-PROBE
         if (!pages.isEmpty()) pages.get(pages.size() - 1).onResult(req, res, data);
     }
 
-    void clear() {
-        while (!pages.isEmpty()) pop();
-        container = null; onEmpty = null;
+    void clear() { clear(true); }
+
+    void clear(boolean finishing) {
+        cancelExiting();
+        while (!pages.isEmpty()) pop(false, finishing);
+        container = null; host = null; boundHost = null;
     }
 
-    private void pop() {
+    private void pop(boolean animate, boolean finishing) {
         routes.remove(routes.size() - 1);
         Page p = pages.remove(pages.size() - 1);
+        p.onClose(finishing);
         View v = p.view(); v.animate().cancel();
-long pB1=PerfProbe.n(); // PERF-PROBE
-        if (container != null) container.removeView(v);
-PerfProbe.s("B1_POP",pB1); // PERF-PROBE
-        p.onClose();
+        if (v instanceof FloatingSearchPageActivity.PageRoot) ((FloatingSearchPageActivity.PageRoot) v).exiting = true;
+        if (animate && container != null && DrawerMotionController.animationsEnabled(v.getContext())) {
+            cancelExiting(); exiting = v;
+            v.setClickable(false); v.setFocusable(false);
+            float shift = 32f * v.getResources().getDisplayMetrics().density;
+            float target = v.getTranslationX() + (v.getTranslationX() < 0 ? -shift : shift);
+            v.animate().translationX(target).alpha(0f).setDuration(110)
+                    .setInterpolator(new PathInterpolator(0.16f, 1f, 0.3f, 1f))
+                    .withEndAction(() -> { if (exiting == v) exiting = null; if (container != null) container.removeView(v); }).start();
+        } else if (container != null) container.removeView(v);
     }
 
-    private Page create(LookupLinkActivity host, String route, Bundle saved) {
-        if (!FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS.equals(route)) return null;
-long pT2=PerfProbe.n(); // PERF-PROBE
-        LinearLayout root = FloatingSearchPageActivity.createPageRoot(host, "悬浮按钮", false, 44, this::handleBack);
-long pT3=PerfProbe.s("T2_ROOT",pT2); // PERF-PROBE
-        Object owner = new Object();
-        boolean[] active = {true};
-        FloatingBubbleSettingsView view = FloatingBubbleSettingsActivity.mount(root, host, saved,
-                c -> { if (active[0]) FloatingBubbleAppearance.preview(host, owner, c); },
-                () -> host.launchForResult(() -> BubbleImagePickerActivity.launch(host)),
-                () -> host.launchForResult(() -> BubbleSvgPickerActivity.launch(host)));
-long pT4=PerfProbe.s("T3_MNT",pT3); // PERF-PROBE
-        FloatingBubbleAppearance.preview(host, owner, view.draft());
-PerfProbe.s("T4_PRV",pT4); // PERF-PROBE
-        return new Page() {
-            @Override public View view() { return root; }
-            @Override public boolean handleBack() { return view.handleBack(); }
-            @Override public void onResult(int q, int r, Intent d) { FloatingBubbleSettingsActivity.deliverResult(host, view, q, r, d); }
-            @Override public Bundle saveState() { return view.saveDraftState(); }
-            @Override public void onClose() {
-                active[0] = false;
-long pB2=PerfProbe.n(); // PERF-PROBE
-                FloatingBubbleAppearance.endPreview(host, owner);
-long pB3=PerfProbe.s("B2_PRV",pB2); // PERF-PROBE
-                FloatingBubbleAppearance.cleanupImages(host, null);
-PerfProbe.s("B3_CLN",pB3); // PERF-PROBE
-            }
-        };
+    private void cancelExiting() {
+        if (exiting == null) return;
+        View old = exiting; exiting = null;
+        old.animate().cancel();
+        if (container != null) container.removeView(old);
+    }
+
+    private Page create(LookupLinkActivity act, Host h, String route, Bundle saved) {
+        ContextThemeWrapper themed = new ContextThemeWrapper(act,
+                AppTheme.isDark() ? R.style.Theme_Jpdict_Page_Dark : R.style.Theme_Jpdict_Page);
+        if (FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS.equals(route)) {
+            return FloatingBubbleSettingsActivity.mountPage(pageRoot(themed, "悬浮按钮", false, 44), themed, saved,
+                    () -> { LookupLinkActivity a = h.activity(); if (a != null) a.launchForResult(() -> BubbleImagePickerActivity.launch(a)); },
+                    () -> { LookupLinkActivity a = h.activity(); if (a != null) a.launchForResult(() -> BubbleSvgPickerActivity.launch(a)); });
+        }
+        if (FloatingSearchRoutes.PAGE_SETTINGS.equals(route)) {
+            return new SearchSettingsPage(themed, pageRoot(themed, "设置", true, 48), new SearchSettingsPage.Host() {
+                @Override public Activity activity() { return h.activity(); }
+                @Override public void openPage(String target) { h.openRoute(target); }
+                @Override public void openSystem(Intent intent) {
+                    LookupLinkActivity a = h.activity();
+                    if (a != null) a.launchForResult(() -> a.startActivity(intent));
+                }
+            });
+        }
+        if (FloatingSearchRoutes.PAGE_DRAWER_MODE.equals(route)) {
+            return new DrawerModePage(themed, pageRoot(themed, "侧边栏模式", false, 48), h::experienceDrawer);
+        }
+        if (isFiles(route)) {
+            String id = saved != null ? saved.getString(FloatingSearchRoutes.EXTRA_FILE_ID, "")
+                    : route.startsWith(FloatingSearchRoutes.PAGE_FILES + "/")
+                            ? route.substring(FloatingSearchRoutes.PAGE_FILES.length() + 1) : "";
+            return new DrawerFilesPage(themed, pageRoot(themed, "本地文件", false, 48), id, () -> {
+                LookupLinkActivity a = h.activity();
+                if (a == null) return;
+                try { a.launchForResult(() -> a.startActivityForResult(DrawerFilesActivity.pickerIntent(), DrawerFilesActivity.REQUEST_FILE)); }
+                catch (RuntimeException error) { Toast.makeText(themed, "无法打开文件选择器", Toast.LENGTH_SHORT).show(); }
+            });
+        }
+        return null;
+    }
+
+    private LinearLayout pageRoot(ContextThemeWrapper themed, String title, boolean close, int toolbarDp) {
+        LinearLayout root = FloatingSearchPageActivity.createPageRoot(themed, title, close, toolbarDp, this::handleBack);
+        AppTheme.observe(root, () -> themed.setTheme(
+                AppTheme.isDark() ? R.style.Theme_Jpdict_Page_Dark : R.style.Theme_Jpdict_Page));
+        return root;
     }
 }

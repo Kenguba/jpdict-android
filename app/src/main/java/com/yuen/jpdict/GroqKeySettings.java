@@ -158,11 +158,12 @@ public final class GroqKeySettings {
         return panel;
     }
 
-    public static void showDialog(Activity activity, Runnable onChanged) {
+    static AlertDialog openDialog(Activity activity, Runnable onChanged, Runnable onDismiss) {
         AlertDialog dialog = new AppTheme.DialogBuilder(activity).create();
-        ScrollView scroll = new ScrollView(activity);
+        Context dc = dialog.getContext();
+        ScrollView scroll = new ScrollView(dc);
         scroll.setVerticalScrollBarEnabled(false);
-        scroll.addView(createPanel(activity, onChanged, dialog::dismiss, null));
+        scroll.addView(createPanel(dc, onChanged, dialog::dismiss, null));
         dialog.setView(scroll);
         dialog.show();
         if (dialog.getWindow() != null) {
@@ -172,7 +173,13 @@ public final class GroqKeySettings {
         dialog.setOnDismissListener(ignored -> {
             InputMethodManager ime = (InputMethodManager) activity.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (ime != null) ime.hideSoftInputFromWindow(scroll.getWindowToken(), 0);
+            if (onDismiss != null) onDismiss.run();
         });
+        return dialog;
+    }
+
+    public static void showDialog(Activity activity, Runnable onChanged) {
+        openDialog(activity, onChanged, null);
     }
 
     public static void bindConfigurationPrompt(TextView body, boolean invalid,

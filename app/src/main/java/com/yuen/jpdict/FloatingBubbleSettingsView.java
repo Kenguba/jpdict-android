@@ -50,7 +50,7 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
     private final BubblePaintEditorView paintEditor;
     private final BubbleImageEditorView imageEditor;
     private FloatingBubbleAppearance.Config config;
-    private boolean applyingConfig, gesturePage;
+    private boolean applyingConfig, gesturePage, imageDirty;
     private AlertDialog deleteDialog;
     private int pageScroll;
 
@@ -122,10 +122,11 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
             LinearLayout choice=row(); choice.setGravity(Gravity.CENTER);
             choice.setPadding(dp(narrow?3:5),0,dp(narrow?3:5),0);
             ShapeSymbol symbol=new ShapeSymbol(context,i); choice.addView(symbol,new LayoutParams(dp(narrow?21:23),dp(25)));
-            TextView name=text(shapeNames[i],narrow?10:11,MUTED,false);
+            TextView name=text(shapeNames[i],narrow?10:11,0xff667185,false);
             name.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             LayoutParams label=new LayoutParams(shapeLabelWidth,-1); label.leftMargin=dp(narrow?4:6);
             choice.addView(name,label); choice.setFocusable(true); choice.setContentDescription(shapeNames[i]);
+            choice.setBackground(background(0,14));
             LayoutParams shapeParams=new LayoutParams(-1,dp(53)); if(i>0)shapeParams.topMargin=dp(4);
             shapeSidebar.addView(choice,shapeParams); shapeButtons[i]=choice;
             choice.setOnClickListener(v->{
@@ -228,14 +229,14 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
         imageDrop.setContentDescription("上传按钮图片");
         imageDrop.setOnClickListener(v->chooseImage()); imageLabel.setOnClickListener(v->chooseImage());
         imageFields.addView(imageDrop,new LayoutParams(-1,-2));
-        imageEditor=new BubbleImageEditorView(context); imageEditor.setListener(this::change);
+        imageEditor=new BubbleImageEditorView(context, config); imageEditor.setListener(this::change);
         LayoutParams imageEditorParams=new LayoutParams(-1,-2);
         imageEditorParams.topMargin=dp(8);
         imageFields.addView(imageEditor,imageEditorParams);
         colorSeparator=new View(context); AppTheme.background(colorSeparator, 0xffe9edf3);
         LayoutParams separator=new LayoutParams(-1,dp(1)); separator.topMargin=dp(16); separator.bottomMargin=dp(16);
         settings.addView(colorSeparator,separator);
-        paintEditor=new BubblePaintEditorView(context); paintEditor.setListener(this::change);
+        paintEditor=new BubblePaintEditorView(context, config); paintEditor.setListener(this::change);
         settings.addView(paintEditor,new LayoutParams(-1,-2));
         TextView reset=button("恢复默认",12); reset.setOnClickListener(v->{
             FloatingBubbleAppearance.Builder b=new FloatingBubbleAppearance.Builder(FloatingBubbleAppearance.defaults());
@@ -276,10 +277,12 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
         state.putString("editor_text",customText.getText().toString());
         state.putBundle("paint_editor",paintEditor.saveEditorState());
         state.putBoolean("gesture_page",gesturePage);
+        state.putBoolean("image_dirty",imageDirty);
         return state;
     }
     public void restoreEditorState(Bundle state) {
         if(state==null)return;
+        imageDirty=state.getBoolean("image_dirty",imageDirty);
         applyingConfig=true;
         customText.setText(state.getString("editor_text",config.text));
         applyingConfig=false;
@@ -287,6 +290,7 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
         setGesturePage(state.getBoolean("gesture_page",false)); refresh();
     }
     public void setDraftImage(String name) {
+        imageDirty=true;
         FloatingBubbleAppearance.Builder b=new FloatingBubbleAppearance.Builder(config);
         b.style=FloatingBubbleAppearance.STYLE_IMAGE; b.imageName=name;
         b.imageZoomPercent=100; b.imageXPercent=0; b.imageYPercent=0; b.legacyVisual=false;
@@ -301,6 +305,11 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
         b.style=FloatingBubbleAppearance.STYLE_SEARCH; b.legacyVisual=false;
         change(b.build()); paintEditor.selectIconTarget();
         iconStrip.post(()->iconStrip.fullScroll(HorizontalScrollView.FOCUS_RIGHT));
+    }
+    boolean hasDirtyImages() { return imageDirty; }
+    void dismissDialogs() {
+        if(deleteDialog!=null) { deleteDialog.dismiss(); deleteDialog=null; }
+        paintEditor.dismissDialogs();
     }
     public void finishEditing() {
         customText.clearFocus(); paintEditor.finishEditing(); imageEditor.finishEditing();
@@ -325,10 +334,13 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
         for(int i=0;i<shapeButtons.length;i++) {
             boolean active=config.shape==shapeValueForIndex(i)
                     || (i==1 && config.shape==FloatingBubbleAppearance.SHAPE_LEGACY);
-            shapeButtons[i].setSelected(active); shapeButtons[i].setBackground(new ShapeBackground(active));
-            AppTheme.text((TextView)shapeButtons[i].getChildAt(1), active?BLUE:0xff667185);
-            ((TextView)shapeButtons[i].getChildAt(1)).setTypeface(active?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
-            shapeButtons[i].getChildAt(0).invalidate();
+            if(shapeButtons[i].isSelected()!=active) {
+                shapeButtons[i].setSelected(active);
+                ((GradientDrawable)shapeButtons[i].getBackground()).setColor(active?PALE_BLUE:0);
+                AppTheme.text((TextView)shapeButtons[i].getChildAt(1), active?BLUE:0xff667185);
+                ((TextView)shapeButtons[i].getChildAt(1)).setTypeface(active?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
+                shapeButtons[i].getChildAt(0).invalidate();
+            }
         }
         iconStrip.setVisibility(mode==0?VISIBLE:GONE); iconSizeRow.setVisibility(mode==2?GONE:VISIBLE);
         svgTools.setVisibility(mode==0 && !config.customSvg.isEmpty()?VISIBLE:GONE);
@@ -398,6 +410,7 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
         cancel.setOnClickListener(v->deleteDialog.dismiss());
         remove.setOnClickListener(v->{
             if(!FloatingBubbleAppearance.deleteSavedStyle(getContext(),id)) { toast("删除失败，请重试"); return; }
+            imageDirty=true;
             if(config.presetId.equals(id)) { FloatingBubbleAppearance.Builder b=new FloatingBubbleAppearance.Builder(config); b.presetId=""; config=b.build(); }
             deleteDialog.dismiss(); savedStyles.reload(); refresh(); toast("已删除保存的样式");
         });
@@ -413,7 +426,7 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
         savedHeader.setVisibility(value?GONE:VISIBLE); selectedTab(appearanceTab,!value); selectedTab(gestureTab,value);
         if(value)shapeSidebar.setTranslationY(0);
     }
-    private void chooseImage() { finishEditing(); if(onChooseImage!=null)onChooseImage.run(); }
+    private void chooseImage() { imageDirty=true; finishEditing(); if(onChooseImage!=null)onChooseImage.run(); }
     private void chooseSvg() { finishEditing(); if(onChooseSvg!=null)onChooseSvg.run(); else toast("SVG 选择器不可用"); }
     private void selectIcon(int index) {
         if(index==6 && config.customSvg.isEmpty()) { chooseSvg(); return; }
@@ -492,7 +505,10 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
         TextView v=text(value,size,INK,true); v.setGravity(Gravity.CENTER); v.setBackground(background(SOFT,14)); v.setFocusable(true); return v;
     }
     private TextView tab(String value) { TextView v=button(value,16); AppTheme.background(v, PAGE); return v; }
-    private void selected(TextView v,boolean active) { v.setSelected(active); AppTheme.text(v, active?BLUE:INK); v.setBackground(background(active?PALE_BLUE:0x00000000,14)); }
+    private void selected(TextView v,boolean active) {
+        v.setSelected(active); AppTheme.text(v, active?BLUE:INK);
+        ((GradientDrawable)v.getBackground()).setColor(active?PALE_BLUE:0);
+    }
     private void selectedTab(TextView v,boolean active) { v.setSelected(active); AppTheme.text(v, active?0xff007aff:0xff5c687d); v.setBackground(new TabBackground(active)); }
     private void addWeighted(LinearLayout parent,View child,int height,int gap) { LayoutParams p=new LayoutParams(0,dp(height),1); p.leftMargin=dp(gap); parent.addView(child,p); }
     private GradientDrawable background(int color,int radius) { GradientDrawable d=new AppTheme.Shape(); d.setColor(color); d.setCornerRadius(dp(radius)); return d; }
@@ -507,9 +523,6 @@ public final class FloatingBubbleSettingsView extends LinearLayout {
         @Override public void setAlpha(int alpha) { }
         @Override public void setColorFilter(android.graphics.ColorFilter filter) { }
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-    }
-    private final class ShapeBackground extends AppTheme.Shape {
-        ShapeBackground(boolean active) { setColor(active?PALE_BLUE:0x00000000); setCornerRadius(dp(14)); }
     }
     private final class IconStrip extends HorizontalScrollView {
         private final LinearLayout icons;

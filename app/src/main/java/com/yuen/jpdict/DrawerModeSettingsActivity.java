@@ -1,5 +1,6 @@
 package com.yuen.jpdict;
 
+import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -24,38 +25,56 @@ import android.widget.TextView;
 
 /** Native routed settings, using the same motion rules as the real search drawer. */
 public final class DrawerModeSettingsActivity extends FloatingSearchPageActivity {
-    private static final int BLUE = AppTheme.ACCENT, INK = AppTheme.INK, MUTED = AppTheme.MUTED;
-    private DrawerModeSettings settings;
-    private DrawerModeSettings.Mode selected;
     private DrawerPreviewView preview;
-    private DrawerWaterfallPreview waterfall;
-    private RatioSlider slider;
+    private View slider;
     private final LinearLayout[] cards = new LinearLayout[3];
-    private final TextView[] checks = new TextView[3];
-    private final LinearLayout[] tagRows = new LinearLayout[3];
-    private final DrawerPreviewView[] thumbnails = new DrawerPreviewView[3];
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        settings = new DrawerModeSettings(this); selected = settings.mode();
-        int sw = getResources().getConfiguration().screenWidthDp, sh = getResources().getConfiguration().screenHeightDp;
+        DrawerModePage page = new DrawerModePage(this, createPage("侧边栏模式", false),
+                () -> FloatingSearchRoutes.experienceDrawer(this));
+        preview = page.preview;
+        slider = page.slider;
+        System.arraycopy(page.cards, 0, cards, 0, 3);
+        mountPage(page);
+    }
+}
+
+final class DrawerModePage implements OverlayPageHost.Page {
+    private static final int BLUE = AppTheme.ACCENT, INK = AppTheme.INK, MUTED = AppTheme.MUTED;
+    private final Context ctx;
+    private final LinearLayout root;
+    private final DrawerModeSettings settings;
+    private DrawerModeSettings.Mode selected;
+    final DrawerPreviewView preview;
+    private final DrawerWaterfallPreview waterfall;
+    final RatioSlider slider;
+    final LinearLayout[] cards = new LinearLayout[3];
+    private final TextView[] checks = new TextView[3];
+    private final LinearLayout[] tagRows = new LinearLayout[3];
+    private final DrawerPreviewView[] thumbnails = new DrawerPreviewView[3];
+    private boolean ready, closed;
+
+    DrawerModePage(Context ctx, LinearLayout root, Runnable onExperience) {
+        this.ctx = ctx; this.root = root;
+        settings = new DrawerModeSettings(ctx); selected = settings.mode();
+        int sw = ctx.getResources().getConfiguration().screenWidthDp;
+        int sh = ctx.getResources().getConfiguration().screenHeightDp;
         boolean narrow = sw <= 365;
-        LinearLayout root = createPage("侧边栏模式", false);
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new ScrollView(ctx);
         scroll.setVerticalScrollBarEnabled(false); scroll.setFillViewport(true);
         LinearLayout content = column(); content.setPadding(dp(12), dp(8), dp(12), dp(16));
-        LinearLayout heading = new LinearLayout(this); heading.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout heading = new LinearLayout(ctx); heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.addView(text("动态交互预览", 14, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
         content.addView(heading, margins(-1, -2, 0, 0, 0, 12));
-        FrameLayout stage = new FrameLayout(this);
+        FrameLayout stage = new FrameLayout(ctx);
         stage.setBackground(shape(AppTheme.STAGE, 24, AppTheme.LINE));
         stage.setClipToOutline(true);
-        preview = new DrawerPreviewView(this, true);
-        waterfall = new DrawerWaterfallPreview(this, preview); preview.setWaterfallPreview(waterfall);
+        preview = new DrawerPreviewView(ctx, true);
+        waterfall = new DrawerWaterfallPreview(ctx, preview, true); preview.setWaterfallPreview(waterfall);
         stage.addView(preview, new FrameLayout.LayoutParams(-1, -1));
         slider = new RatioSlider();
-        FrameLayout.LayoutParams sliderLayout = new FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM);
-        stage.addView(slider, sliderLayout);
+        stage.addView(slider, new FrameLayout.LayoutParams(-1, dp(48), Gravity.BOTTOM));
         preview.setProgressListener(progress -> slider.invalidate());
         content.addView(stage, new LinearLayout.LayoutParams(-1, dp(sh <= 740 ? 242 : narrow ? 250 : 258)));
         TextView hint = text("↔ 左右滑动预览 · 长按滑块保存比例", 12, MUTED, false);
@@ -64,13 +83,12 @@ public final class DrawerModeSettingsActivity extends FloatingSearchPageActivity
         hintText.setSpan(new ForegroundColorSpan(0xfff9b748), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         hint.setText(hintText); hint.setGravity(Gravity.CENTER);
         content.addView(hint, margins(-1, -2, 0, 10, 0, 18));
-        LinearLayout choicesHeading = new LinearLayout(this); choicesHeading.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout choicesHeading = new LinearLayout(ctx); choicesHeading.setGravity(Gravity.CENTER_VERTICAL);
         choicesHeading.addView(text("选择展开方式", 14, INK, true), new LinearLayout.LayoutParams(0, -2, 1));
         choicesHeading.addView(text("点击卡片即时切换", 12, MUTED, false));
         content.addView(choicesHeading, margins(-1, -2, 0, 0, 0, 12));
-        LinearLayout choices = new LinearLayout(this);
-        boolean stacked = sw
-                / getResources().getConfiguration().fontScale < 330;
+        LinearLayout choices = new LinearLayout(ctx);
+        boolean stacked = sw / ctx.getResources().getConfiguration().fontScale < 330;
         choices.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         for (DrawerModeSettings.Mode mode : DrawerModeSettings.Mode.values()) {
             LinearLayout card = makeCard(mode);
@@ -97,54 +115,56 @@ public final class DrawerModeSettingsActivity extends FloatingSearchPageActivity
             experience.setOutlineAmbientShadowColor(AppTheme.color(BLUE));
             experience.setOutlineSpotShadowColor(AppTheme.color(BLUE));
         });
-        experience.setOnClickListener(v -> {
-            slider.cancel();
-            FloatingSearchRoutes.experienceDrawer(this);
-        });
+        experience.setOnClickListener(v -> { if (!closed) { slider.cancel(); onExperience.run(); } });
         root.addView(experience, margins(-1, dp(52), 12, 10, 12, 10));
         TextView saved = text("●  展开方式与侧栏宽度自动保存 · 重启后仍然有效", 11, MUTED, false);
-        android.text.SpannableString note = new android.text.SpannableString(saved.getText());
-        note.setSpan(new android.text.style.ForegroundColorSpan(0xff22c3a1), 0, 1, 0);
+        SpannableString note = new SpannableString(saved.getText());
+        note.setSpan(new ForegroundColorSpan(0xff22c3a1), 0, 1, 0);
         saved.setText(note);
         saved.setGravity(Gravity.CENTER);
         root.addView(saved, margins(-1, -2, 12, 0, 12, 12));
-        setContentView(root);
         select(selected, false);
     }
+
+    @Override public View view() { return root; }
+    @Override public boolean handleBack() { slider.cancel(); return false; }
+    @Override public void onShow() { if (ready) select(settings.mode(), false); ready = true; waterfall.resume(); }
+    @Override public void onHide() { slider.cancel(); preview.pause(); waterfall.pause(); }
+    @Override public void onClose(boolean finishing) { closed = true; onHide(); }
 
     private LinearLayout makeCard(DrawerModeSettings.Mode mode) {
         int i = mode.ordinal();
         LinearLayout card = column(); cards[i] = card;
         card.setPadding(dp(9), dp(10), dp(9), dp(10));
         card.setClickable(true); card.setFocusable(true);
-        card.setOnClickListener(v -> select(mode, true));
+        card.setOnClickListener(v -> { if (!closed) select(mode, true); });
         card.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
                 info.setClassName("android.widget.RadioButton"); info.setCheckable(true); info.setChecked(selected == mode);
             }
         });
-        DrawerPreviewView miniature = new DrawerPreviewView(this, false); thumbnails[i] = miniature;
+        DrawerPreviewView miniature = new DrawerPreviewView(ctx, false); thumbnails[i] = miniature;
         card.addView(miniature, new LinearLayout.LayoutParams(-1,
-                dp(getResources().getConfiguration().screenWidthDp <= 365 ? 59 : 64)));
+                dp(ctx.getResources().getConfiguration().screenWidthDp <= 365 ? 59 : 64)));
         TextView title = text(mode.title, 13, INK, true);
-        LinearLayout titleLine = new LinearLayout(this); titleLine.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleLine = new LinearLayout(ctx); titleLine.setGravity(Gravity.CENTER_VERTICAL);
         titleLine.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         TextView check = text("✓", 12, BLUE, true); checks[i] = check;
         check.setGravity(Gravity.CENTER); check.setBackground(shape(AppTheme.ACCENT_PALE, 100, BLUE));
         check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         titleLine.addView(check, new LinearLayout.LayoutParams(dp(19), dp(19)));
         card.addView(titleLine, margins(-1, -2, 0, 10, 0, 4));
-        LinearLayout caption = new LinearLayout(this);
+        LinearLayout caption = new LinearLayout(ctx);
         caption.addView(text(mode.english, 11, MUTED, false), new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(caption);
         TextView description = text(mode.description, 12, MUTED, false);
         description.setMinLines(3); description.setLineSpacing(dp(2), 1);
         LinearLayout.LayoutParams descriptionParams = margins(-1, -2, 0, 12, 0, 12);
         descriptionParams.weight = 1; card.addView(description, descriptionParams);
-        HorizontalScrollView tags = new HorizontalScrollView(this);
+        HorizontalScrollView tags = new HorizontalScrollView(ctx);
         tags.setHorizontalScrollBarEnabled(false);
-        LinearLayout row = new LinearLayout(this); tagRows[i] = row;
+        LinearLayout row = new LinearLayout(ctx); tagRows[i] = row;
         for (String label : new String[] {mode.firstTag, mode.secondTag}) {
             TextView tag = text(label, 9, MUTED, false); tag.setSingleLine();
             tag.setPadding(dp(5), dp(3), dp(5), dp(3));
@@ -176,22 +196,13 @@ public final class DrawerModeSettingsActivity extends FloatingSearchPageActivity
         slider.refresh();
     }
 
-    @Override public void onBackPressed() { slider.cancel(); FloatingSearchRoutes.finishPage(this); }
-    @Override protected void onPause() {
-        slider.cancel(); preview.pause(); waterfall.pause(); super.onPause();
-    }
-    @Override protected void onResume() {
-        super.onResume();
-        if (preview != null) { select(settings.mode(), false); waterfall.resume(); }
-    }
-
     private final class RatioSlider extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int value, original, pointer = -1;
         private float startX, startY;
         private boolean thumb;
 
-        RatioSlider() { super(DrawerModeSettingsActivity.this); setFocusable(true); setClickable(true); }
+        RatioSlider() { super(ctx); setFocusable(true); setClickable(true); }
         void refresh() { value = settings.ratio(selected); setContentDescription(value + "%，长按调整"); invalidate(); }
         private float left() { return dp(28); }
         private float right() { return Math.max(left() + 1, getWidth() - dp(76)); }
@@ -344,18 +355,15 @@ public final class DrawerModeSettingsActivity extends FloatingSearchPageActivity
         @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
-    private int dp(float value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    private LinearLayout column() { LinearLayout result = new LinearLayout(this); result.setOrientation(LinearLayout.VERTICAL); return result; }
+    private int dp(float value) { return Math.round(value * ctx.getResources().getDisplayMetrics().density); }
+    private LinearLayout column() { LinearLayout result = new LinearLayout(ctx); result.setOrientation(LinearLayout.VERTICAL); return result; }
     private TextView text(String value, int size, int color, boolean bold) {
-        TextView result = new TextView(this); result.setText(value); result.setTextSize(size); AppTheme.text(result, color);
+        TextView result = new TextView(ctx); result.setText(value); result.setTextSize(size); AppTheme.text(result, color);
         result.setIncludeFontPadding(false); if (bold) result.setTypeface(Typeface.DEFAULT, Typeface.BOLD); return result;
     }
     private GradientDrawable shape(int color, int radius, int stroke) {
         GradientDrawable result = new AppTheme.Shape(); result.setColor(color); result.setCornerRadius(dp(radius));
         if (stroke != 0) result.setStroke(dp(1), stroke); return result;
-    }
-    private RippleDrawable ripple(int color, int radius) {
-        return new RippleDrawable(ColorStateList.valueOf(0x26000000), shape(color, radius, 0), null);
     }
     private LinearLayout.LayoutParams margins(int width, int height, int left, int top, int right, int bottom) {
         LinearLayout.LayoutParams result = new LinearLayout.LayoutParams(width, height);

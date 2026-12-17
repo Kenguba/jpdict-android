@@ -344,17 +344,8 @@ final class FloatingSearchView extends FrameLayout {
                 openPage(id == null ? FloatingSearchRoutes.PAGE_FILES
                         : FloatingSearchRoutes.PAGE_FILES + "/" + id);
             }
-            public void onSettings() {
-                setDrawerOpen(false);
-                callback.onOpenPage(FloatingSearchRoutes.PAGE_SETTINGS,
-                        state.isPrivateMode());
-            }
-            public void onBubbleSettings() {
-PerfProbe.enter("drawer"); // PERF-PROBE
-                setDrawerOpen(false);
-                callback.onOpenPage(FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS,
-                        state.isPrivateMode());
-            }
+            public void onSettings() { openFromDrawer(FloatingSearchRoutes.PAGE_SETTINGS); }
+            public void onBubbleSettings() { openFromDrawer(FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS); }
             public void onClose() { setDrawerOpen(false); }
             public void onUnavailable(String feature) { unavailable(feature); }
         });
@@ -696,7 +687,7 @@ PerfProbe.enter("drawer"); // PERF-PROBE
 
     private final Runnable commitLegacyIme = new Runnable() {
         public void run() {
-            if (disposed || clipboardSuspended || !state.isKeyboardVisible()) return;
+            if (disposed || clipboardSuspended || (overlay != null && overlay.hasPage()) || !state.isKeyboardVisible()) return;
             calibrateKeyboardHeight(legacyImeCandidate);
         }
     };
@@ -715,7 +706,7 @@ PerfProbe.enter("drawer"); // PERF-PROBE
     }
 
     private void rememberKeyboardHeight(WindowInsets insets) {
-        if (Build.VERSION.SDK_INT < 30 || clipboardSuspended) return;
+        if (Build.VERSION.SDK_INT < 30 || clipboardSuspended || (overlay != null && overlay.hasPage())) return;
         removeCallbacks(confirmImeHeight);
         pendingImeHeight = insets.isVisible(WindowInsets.Type.ime()) ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
         if (activeImeAnimation == null && pendingImeHeight > 0) postDelayed(confirmImeHeight, 150);
@@ -793,7 +784,9 @@ PerfProbe.enter("drawer"); // PERF-PROBE
         else if (!state.isPrivateMode()) unavailable("实时语音");
     }
 
-    void prepareForLookup() {
+    void prepareForLookup() { pauseForSurface(true); }
+    void prepareForOverlay() { pauseForSurface(false); }
+    private void pauseForSurface(boolean releaseFocus) {
         clipboardSuspended = true;
         removeCallbacks(confirmImeHeight); pendingImeHeight = 0;
         removeCallbacks(commitLegacyIme);
@@ -802,7 +795,7 @@ PerfProbe.enter("drawer"); // PERF-PROBE
         explosionController.pause();
         closeMenu();
         drawerMotion.snap(state.isDrawerOpen() ? drawerMotion.limit() : 0);
-        hideKeyboard();
+        if (releaseFocus) hideKeyboard(); else clearInputFocus();
     }
     boolean isLookupPaused() { return clipboardSuspended; }
     void resumeAfterLookup() {
@@ -903,12 +896,16 @@ PerfProbe.enter("drawer"); // PERF-PROBE
         });
     }
 
-    private void hideKeyboard() {
+    private void clearInputFocus() {
         ((InputMethodManager)getContext().getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(getWindowToken(), 0);
         View focused = findFocus();
         if (focused != null) focused.clearFocus();
         input.clearFocus(); requestFocus();
         state.setKeyboardVisible(false);
+    }
+
+    private void hideKeyboard() {
+        clearInputFocus();
         callback.onEditingChanged(false);
     }
 
@@ -1243,9 +1240,16 @@ PerfProbe.enter("drawer"); // PERF-PROBE
     }
 
     private void openPage(String page) {
-if (FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS.equals(page)) PerfProbe.enter("pill"); // PERF-PROBE
-        hideKeyboard();
         closeMenu();
+        if (OverlayPageHost.supports(page)) clearInputFocus(); else hideKeyboard();
+        callback.onOpenPage(page, state.isPrivateMode());
+    }
+
+    private void openFromDrawer(String page) {
+        closeMenu();
+        if (OverlayPageHost.supports(page)) {
+            clearInputFocus(); drawer.endSearch(); state.setDrawerOpen(false); drawerMotion.snap(0);
+        } else setDrawerOpen(false);
         callback.onOpenPage(page, state.isPrivateMode());
     }
 
@@ -1395,6 +1399,7 @@ if (FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS.equals(page)) PerfProbe.enter("pil
     }
 
     private boolean canSwipeDrawer(MotionEvent e) {
+        if (overlay != null && overlay.hasPage()) return false;
         int edge = Math.max(dp(24), systemBackInset + dp(8));
         int bottomEdge = Build.VERSION.SDK_INT < 30 && legacyViewportHeight > 0
                 ? topInset + legacyViewportHeight : getHeight() - Math.max(safeBottom, imeBottom);

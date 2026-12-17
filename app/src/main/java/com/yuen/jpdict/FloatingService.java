@@ -44,6 +44,7 @@ public class FloatingService extends Service {
     public static final String EXTRA_SEARCH_HOST_TOKEN = "search_host_token";
     public static final String EXTRA_LOOKUP_PRIVATE = "lookup_private";
     public static final String EXTRA_HOST_SEARCH = "host_search";
+    public static final String EXTRA_HOST_RECREATED = "host_recreated";
     public static final String ACTION_LOOKUP_HOST_FINISH =
             "com.yuen.jpdict.LOOKUP_HOST_FINISH";
     public static final String ACTION_LOOKUP_HOST_SEARCH =
@@ -72,9 +73,10 @@ public class FloatingService extends Service {
     private OcrPickupController pickup;
 
     private static FloatingService active;
-    private int resumeGen;
+    private int resumeGen, overlayFocusGen;
     private View searchPanel;
     private final OverlayPageHost overlayHost = new OverlayPageHost();
+    private OverlayPageHost.Snapshot pendingOverlayRestore;
     private WindowManager.LayoutParams searchPanelLp;
     private boolean searchPanelHosted;
     private String activeHostSession = "";
@@ -531,7 +533,7 @@ public class FloatingService extends Service {
             }
             @Override public void onEditingChanged(boolean editing) { setSearchFocusable(editing); }
             @Override public void onOpenPage(String page, boolean privateMode) {
-                FloatingSearchRoutes.openFromSearch(FloatingService.this, page, privateMode);
+                openSearchPage(page, privateMode);
             }
             @Override public void onClose() { removeSearchPanel(); }
         });
@@ -570,6 +572,10 @@ public class FloatingService extends Service {
             registerSearchBackCallback();
             bringBubbleToFront();
             DictionaryOperation.overlayAdded(this);
+            rebindOverlayIfNeeded();
+            if (pendingOverlayRestore != null && openOverlay(null, null, pendingOverlayRestore)) {
+                pendingOverlayRestore = null;
+            }
             if (searchKeyboardRequested) {
                 searchKeyboardRequested = false;
                 root.post(() -> {
@@ -622,8 +628,12 @@ public class FloatingService extends Service {
     private void setSearchFocusable(boolean editing) {
         if (searchPanel == null || searchPanelLp == null || wm == null) return;
         if (overlayHost.hasPage()) editing = true;
+        if (editing) overlayFocusGen++;
         boolean focused = (searchPanelLp.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0;
-        if (focused == editing) return;
+        if (focused == editing) {
+            if (editing && searchBackCallback == null) registerSearchBackCallback();
+            return;
+        }
         if (editing) searchPanelLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
         else searchPanelLp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
         searchPanelLp.softInputMode = searchSoftInputAdjustment() |
@@ -649,7 +659,6 @@ public class FloatingService extends Service {
     }
 
     private void handleSearchBack() {
-PerfProbe.log("BACK S_INV ov="+overlayHost.hasPage()); // PERF-PROBE
         if (searchPanel instanceof FloatingSearchView) ((FloatingSearchView)searchPanel).handleBack();
         else removeSearchPanel();
     }
@@ -1843,7 +1852,6 @@ PerfProbe.log("BACK S_INV ov="+overlayHost.hasPage()); // PERF-PROBE
                         android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback);
                 searchBackDispatcher = dispatcher;
                 searchBackCallback = callback;
-PerfProbe.log("BACK S_REG api="+Build.VERSION.SDK_INT+" ov="+overlayHost.hasPage()); // PERF-PROBE
             } catch (Throwable t) {
                 recordHandledCrash("registerSearchBackCallback", t);
             }
@@ -1870,7 +1878,7 @@ PerfProbe.log("BACK S_REG api="+Build.VERSION.SDK_INT+" ov="+overlayHost.hasPage
         pendingSearchPageRequest = "";
         pendingSearchPageHostSession = "";
         boolean hosted = searchPanelHosted;
-        overlayHost.clear();
+        overlayHost.clear(finishHost);
         clearSearchBackCallback();
 
         if (searchPanel != null && wm != null) {
@@ -1890,6 +1898,7 @@ PerfProbe.log("BACK S_REG api="+Build.VERSION.SDK_INT+" ov="+overlayHost.hasPage
         searchPanelLp = null;
         searchPanelHosted = false;
         if (finishHost) {
+            pendingOverlayRestore = null;
             searchKeyboardRequested = false;
             if (searchPrivateMode) currentSearchQuery = "";
             searchPrivateMode = false;
@@ -1921,8 +1930,9 @@ PerfProbe.log("BACK S_REG api="+Build.VERSION.SDK_INT+" ov="+overlayHost.hasPage
             int visibility = searchPanel.getVisibility();
             String pageRequest = pendingSearchPageRequest;
             String pageHostSession = pendingSearchPageHostSession;
-            String experience = pendingDrawerExperience, overlayRoute = overlayHost.topRoute();
-            Bundle overlayState = overlayHost.saveTopState();
+            String experience = pendingDrawerExperience;
+            OverlayPageHost.Snapshot overlaySnap = overlayHost.hasPage() ? overlayHost.saveStack() : pendingOverlayRestore;
+            pendingOverlayRestore = null;
             removeSearchPanel(false);
             searchPanelHosted = hosted;
             showSearchPanel(token);
@@ -1931,31 +1941,83 @@ PerfProbe.log("BACK S_REG api="+Build.VERSION.SDK_INT+" ov="+overlayHost.hasPage
             pendingDrawerExperience = experience;
             if (paused || visibility != View.VISIBLE || !pageRequest.isEmpty()) rootSearchForLookup();
             if (searchPanel != null) searchPanel.setVisibility(visibility);
-            if (overlayRoute != null) openOverlay(overlayRoute, overlayState);
+            if (overlaySnap != null && !openOverlay(null, null, overlaySnap)) pendingOverlayRestore = overlaySnap;
             openDrawerWhenReady();
         }
     }
 
+    private final OverlayPageHost.Host overlayCallbacks = new OverlayPageHost.Host() {
+        @Override public LookupLinkActivity activity() { return LookupLinkActivity.active(activeHostSession); }
+        @Override public void openRoute(String route) {
+            if (OverlayPageHost.supports(route)) { openOverlay(route, null); return; }
+            LookupLinkActivity act = LookupLinkActivity.active(activeHostSession);
+            if (act == null) { openSearchPage(route, searchPrivateMode); return; }
+            Intent page = FloatingSearchRoutes.pageIntent(act, route,
+                    searchPrivateMode ? "" : currentSearchQuery, true, true, searchPrivateMode, true);
+            if (page == null) { safeToast("无法打开指定页面"); return; }
+            page.putExtra(EXTRA_HOST_SESSION, activeHostSession);
+            try {
+                act.launchForResult(() -> {
+                    act.startActivity(page, FloatingSearchRoutes.noAnimOpts(act));
+                    FloatingSearchRoutes.noAnim(act);
+                });
+            } catch (RuntimeException error) { safeToast("无法打开指定页面"); }
+        }
+        @Override public void experienceDrawer() {
+            overlayHost.clear(); onOverlayClosed();
+            if (searchPanel instanceof FloatingSearchView) ((FloatingSearchView) searchPanel).experienceDrawer();
+        }
+        @Override public void onEmpty() { onOverlayClosed(); }
+    };
+
     private boolean openOverlay(String page, Bundle saved) {
-if (OverlayPageHost.supports(page)) PerfProbe.chk(page,searchPanel instanceof FloatingSearchView,searchPanelHosted,LookupLinkActivity.active(activeHostSession)!=null); // PERF-PROBE
-        if (!(searchPanel instanceof FloatingSearchView) || !searchPanelHosted || !OverlayPageHost.supports(page)) return false;
-        LookupLinkActivity host = LookupLinkActivity.active(activeHostSession);
-        if (host == null) return false;
-long pT1 = PerfProbe.n(); // PERF-PROBE
-        searchKeyboardRequested = false; rootSearchForLookup();
-PerfProbe.s("T1_PREP",pT1); // PERF-PROBE
-        if (overlayHost.open((FloatingSearchView) searchPanel, host, page, saved, this::onOverlayClosed)) { setSearchFocusable(true); return true; }
-        ((FloatingSearchView) searchPanel).resumeAfterLookup();
+        return OverlayPageHost.supports(page) && openOverlay(page, saved, null);
+    }
+
+    private void rebindOverlayIfNeeded() {
+        LookupLinkActivity live = LookupLinkActivity.active(activeHostSession);
+        if (live != null && overlayHost.hasPage() && !overlayHost.sameHost(live)) {
+            OverlayPageHost.Snapshot snap = overlayHost.saveStack();
+            overlayHost.clear(false);
+            pendingOverlayRestore = snap;
+        }
+    }
+
+    private boolean openOverlay(String page, Bundle saved, OverlayPageHost.Snapshot snap) {
+        if (!(searchPanel instanceof FloatingSearchView) || !searchPanelHosted) return false;
+        if (LookupLinkActivity.active(activeHostSession) == null) return false;
+        searchKeyboardRequested = false;
+        boolean first = !overlayHost.hasPage();
+        if (first) { resumeGen++; ((FloatingSearchView) searchPanel).prepareForOverlay(); }
+        boolean opened = false;
+        if (snap != null) {
+            for (int i = 0; i < snap.routes.size(); i++) {
+                if (overlayHost.open((FloatingSearchView) searchPanel, overlayCallbacks, snap.routes.get(i), snap.states.get(i))) opened = true;
+            }
+        } else {
+            opened = overlayHost.open((FloatingSearchView) searchPanel, overlayCallbacks, page, saved);
+        }
+        if (opened) { setSearchFocusable(true); return true; }
+        if (first) ((FloatingSearchView) searchPanel).resumeAfterLookup();
         return false;
     }
 
     private void onOverlayClosed() {
-long pB4 = PerfProbe.n(); // PERF-PROBE
-        if (searchPanel != null) try { ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(searchPanel.getWindowToken(), 0); } catch (Exception ignored) {}
-        setSearchFocusable(false);
-long pB5=PerfProbe.s("B4_IME",pB4); // PERF-PROBE
-        if (searchPanel instanceof FloatingSearchView) ((FloatingSearchView) searchPanel).resumeAfterLookup();
-PerfProbe.s("B5_RES",pB5); PerfProbe.f(searchPanel,"B6_FRM"); // PERF-PROBE
+        View panel = searchPanel;
+        if (panel != null) {
+            try { ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(panel.getWindowToken(), 0); }
+            catch (Exception ignored) {}
+        }
+        int fg = ++overlayFocusGen;
+        main.post(() -> { if (fg == overlayFocusGen && !overlayHost.hasPage()) setSearchFocusable(false); });
+        if (panel instanceof FloatingSearchView) {
+            int g = ++resumeGen;
+            panel.postOnAnimation(() -> {
+                if (g == resumeGen && panel == searchPanel && !overlayHost.hasPage()) {
+                    ((FloatingSearchView) panel).resumeAfterLookup();
+                }
+            });
+        }
     }
 
     static void deliverOverlayResult(String s, int q, int r, Intent d) {
@@ -1991,7 +2053,7 @@ PerfProbe.s("B5_RES",pB5); PerfProbe.f(searchPanel,"B6_FRM"); // PERF-PROBE
             }
         }
         if (intent != null && (ACTION_SHOW_SEARCH.equals(intent.getAction()) || ACTION_LOOKUP_DISMISS.equals(intent.getAction()))
-                && intent.hasExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST)
+                && intent.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST) != null
                 && (searchPanel == null || pendingSearchPageRequest.isEmpty()
                     || !pendingSearchPageRequest.equals(intent.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST))
                     || (!pendingSearchPageHostSession.isEmpty()
@@ -2045,14 +2107,25 @@ PerfProbe.s("B5_RES",pB5); PerfProbe.f(searchPanel,"B6_FRM"); // PERF-PROBE
             if (lookupOverlay != null) removeLookupOverlay(true);
             lookupOverlayHosted = false;
             lookupPrivateMode = false;
+            boolean recreated = intent.getBooleanExtra(EXTRA_HOST_RECREATED, false);
             mountSearchPanel(token);
             if (searchPanel != null) {
-                if (overlayHost.hasPage()) { overlayHost.clear(); setSearchFocusable(false); }
+                if (recreated) {
+                    rebindOverlayIfNeeded();
+                    if (pendingOverlayRestore != null && openOverlay(null, null, pendingOverlayRestore)) {
+                        pendingOverlayRestore = null;
+                    }
+                } else {
+                    pendingOverlayRestore = null;
+                    if (overlayHost.hasPage()) { overlayHost.clear(); setSearchFocusable(false); }
+                }
                 View v = searchPanel;
                 v.setVisibility(View.VISIBLE);
-                int g = ++resumeGen;
-                Runnable res = () -> { if (g == resumeGen && v == searchPanel && v instanceof FloatingSearchView) ((FloatingSearchView)v).resumeAfterLookup(); };
-                if (direct) main.postDelayed(res, 200); else res.run();
+                if (!overlayHost.hasPage()) {
+                    int g = ++resumeGen;
+                    Runnable res = () -> { if (g == resumeGen && v == searchPanel && v instanceof FloatingSearchView && !overlayHost.hasPage()) ((FloatingSearchView)v).resumeAfterLookup(); };
+                    if (direct) main.postDelayed(res, 200); else res.run();
+                }
             }
             String restoredQuery = intent.getStringExtra(EXTRA_SEARCH_QUERY);
             if (restoredQuery != null && searchPanel == null) currentSearchQuery = restoredQuery;
@@ -2100,6 +2173,8 @@ PerfProbe.s("B5_RES",pB5); PerfProbe.f(searchPanel,"B6_FRM"); // PERF-PROBE
         }
 
         if (intent != null && ACTION_LOOKUP_DISMISS.equals(intent.getAction())) {
+            pendingOverlayRestore = null;
+            overlayHost.clear(true);
             removeSearchPanel(false);
             removeLookupOverlay(true);
             lookupOverlayHosted = false;

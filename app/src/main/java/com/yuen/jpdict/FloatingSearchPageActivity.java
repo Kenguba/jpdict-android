@@ -21,6 +21,7 @@ abstract class FloatingSearchPageActivity extends Activity {
     private BroadcastReceiver pageSessionReceiver;
     private OnBackInvokedCallback pageBack;
     private View root;
+    private OverlayPageHost.Page page;
     private boolean finishing;
     @Override protected void onCreate(Bundle state) {
         AppTheme.prepare(this);
@@ -44,10 +45,17 @@ abstract class FloatingSearchPageActivity extends Activity {
         return createPageRoot(this, title, close, toolbarHeightDp, this::onBackPressed);
     }
 
-    static LinearLayout createPageRoot(Context c, String title, boolean close, int toolbarHeightDp, Runnable onBack) {
+    static final class PageRoot extends LinearLayout {
+        boolean exiting;
+        PageRoot(Context c) { super(c); setOrientation(VERTICAL); }
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+            return !exiting && super.dispatchTouchEvent(ev);
+        }
+    }
+
+    static PageRoot createPageRoot(Context c, String title, boolean close, int toolbarHeightDp, Runnable onBack) {
         float d = c.getResources().getDisplayMetrics().density;
-        LinearLayout root = new LinearLayout(c);
-        root.setOrientation(LinearLayout.VERTICAL);
+        PageRoot root = new PageRoot(c);
         AppTheme.background(root, AppTheme.PAGE);
         LinearLayout toolbar = new LinearLayout(c);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
@@ -75,20 +83,13 @@ abstract class FloatingSearchPageActivity extends Activity {
     @android.annotation.SuppressLint("NewApi")
     static OnBackInvokedCallback swipeBack(ViewTarget target, Runnable onBack) {
         return new OnBackAnimationCallback() {
-            @Override public void onBackStarted(BackEvent e) {
-PerfProbe.swS(e.getSwipeEdge()); // PERF-PROBE
-            View v = target.get(); if (v != null && v.getTranslationX() != 0) v.animate().cancel(); }
+            @Override public void onBackStarted(BackEvent e) { View v = target.get(); if (v != null && v.getTranslationX() != 0) v.animate().cancel(); }
             @Override public void onBackProgressed(BackEvent e) {
                 View v = target.get(); if (v == null) return;
                 v.setTranslationX((e.getSwipeEdge() == BackEvent.EDGE_RIGHT ? -0.12f : 0.12f) * v.getWidth() * Math.max(0, Math.min(1, e.getProgress())));
-PerfProbe.swP(v.getTranslationX()); // PERF-PROBE
             }
-            @Override public void onBackCancelled() {
-PerfProbe.swE("SWIPE_CANCEL"); // PERF-PROBE
-            resetSwipe(target.get()); }
-            @Override public void onBackInvoked() {
-PerfProbe.swE("SWIPE_INVOKED"); // PERF-PROBE
-            View v = target.get(); onBack.run(); if (v != null && v == target.get()) resetSwipe(v); }
+            @Override public void onBackCancelled() { resetSwipe(target.get()); }
+            @Override public void onBackInvoked() { View v = target.get(); onBack.run(); if (v != null && v == target.get()) resetSwipe(v); }
         };
     }
 
@@ -98,17 +99,45 @@ PerfProbe.swE("SWIPE_INVOKED"); // PERF-PROBE
     }
 
     static void applyPageInsets(View view) {
-        if (Build.VERSION.SDK_INT < 30) return;
         int l = view.getPaddingLeft(), t = view.getPaddingTop(), r = view.getPaddingRight(), b = view.getPaddingBottom();
-        view.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(l + bars.left, t + bars.top, r + bars.right, b + Math.max(bars.bottom, insets.getInsets(WindowInsets.Type.ime()).bottom));
-            return WindowInsets.CONSUMED;
-        });
-        view.requestApplyInsets();
+        if (Build.VERSION.SDK_INT >= 30) {
+            view.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(l + bars.left, t + bars.top, r + bars.right, b + Math.max(bars.bottom, insets.getInsets(WindowInsets.Type.ime()).bottom));
+                return WindowInsets.CONSUMED;
+            });
+            view.requestApplyInsets();
+        } else if (view.getParent() instanceof FloatingSearchView) {
+            int id = view.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            int status = id == 0 ? 0 : view.getResources().getDimensionPixelSize(id);
+            view.setOnApplyWindowInsetsListener((v, insets) -> {
+                int top = insets.getSystemWindowInsetTop();
+                v.setPadding(l + insets.getSystemWindowInsetLeft(), t + (top > 0 ? top : status),
+                        r + insets.getSystemWindowInsetRight(), b + insets.getSystemWindowInsetBottom());
+                return insets;
+            });
+            view.requestApplyInsets();
+        }
     }
 
+    protected final void mountPage(OverlayPageHost.Page p) { page = p; setContentView(p.view()); }
     @Override public void setContentView(View view) { super.setContentView(view); root = view; applyPageInsets(view); }
+
+    @Override protected void onResume() { super.onResume(); if (page != null) page.onShow(); }
+    @Override protected void onPause() { if (page != null) page.onHide(); super.onPause(); }
+    @Override protected void onSaveInstanceState(Bundle s) {
+        Bundle b = page == null ? null : page.saveState();
+        if (b != null) s.putAll(b);
+        super.onSaveInstanceState(s);
+    }
+    @Override protected void onActivityResult(int q, int r, Intent d) {
+        super.onActivityResult(q, r, d);
+        if (page != null) page.onResult(q, r, d);
+    }
+    @Override public void onBackPressed() {
+        if (page != null && page.handleBack()) return;
+        FloatingSearchRoutes.finishPage(this);
+    }
 
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
@@ -116,6 +145,7 @@ PerfProbe.swE("SWIPE_INVOKED"); // PERF-PROBE
     }
 
     @Override protected void onDestroy() {
+        if (page != null) page.onClose(isFinishing());
         if (root != null) root.animate().cancel();
         if (Build.VERSION.SDK_INT >= 33 && pageBack != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(pageBack);

@@ -17,9 +17,13 @@ import android.view.View;
 final class DrawerWaterfallPreview implements Runnable {
     private static final float TAU = (float)(Math.PI * 2);
     private static final Noise NOISE = new Noise(271828);
+    private static volatile Bitmap cachedForest;
+    private static volatile boolean loadingForest;
+    private static volatile java.lang.ref.WeakReference<View> pendingForestTarget;
+    private static Bitmap[] cachedSprites;
     private final Context context;
     private final View target;
-    private final Bitmap forest;
+    private Bitmap forest;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Rect source = new Rect();
     private final RectF destination = new RectF();
@@ -32,13 +36,40 @@ final class DrawerWaterfallPreview implements Runnable {
     private Bitmap backdrop;
     private float worldBottom, scale;
     private long started, elapsed;
-    private boolean running, animated;
+    private boolean running, animated, hasForest;
 
     DrawerWaterfallPreview(Context context, View target) {
+        this(context, target, false);
+    }
+
+    DrawerWaterfallPreview(Context context, View target, boolean asyncForest) {
         this.context = context; this.target = target;
-        forest = BitmapFactory.decodeResource(context.getResources(), R.drawable.drawer_preview_forest);
-        sprites[0] = sprite(132, 228, 42, 188, 244, 88, 222, 250, 138);
-        sprites[1] = sprite(218, 172, 38, 242, 212, 88, 250, 232, 142);
+        Bitmap cached = cachedForest;
+        if (cached != null) forest = cached;
+        else if (asyncForest) {
+            pendingForestTarget = new java.lang.ref.WeakReference<>(target);
+            if (!loadingForest) {
+                loadingForest = true;
+                android.content.res.Resources res = context.getApplicationContext().getResources();
+                new Thread(() -> {
+                    try {
+                        Bitmap decoded = BitmapFactory.decodeResource(res, R.drawable.drawer_preview_forest);
+                        if (decoded == null) return;
+                        cachedForest = decoded;
+                        java.lang.ref.WeakReference<View> ref = pendingForestTarget;
+                        View notify = ref == null ? null : ref.get();
+                        if (notify != null) notify.post(notify::invalidate);
+                    } finally {
+                        loadingForest = false;
+                    }
+                }, "jpdict-forest").start();
+            }
+        } else {
+            forest = BitmapFactory.decodeResource(context.getResources(), R.drawable.drawer_preview_forest);
+            if (forest != null) cachedForest = forest;
+        }
+        Bitmap[] shared = sharedSprites();
+        sprites[0] = shared[0]; sprites[1] = shared[1];
         Rng random = new Rng(88217);
         for (int i = 0; i < flies.length; i++) {
             float[] f = flies[i];
@@ -79,20 +110,25 @@ final class DrawerWaterfallPreview implements Runnable {
     void draw(Canvas canvas, float width, float height, long wallTime) {
         if (width <= 0 || height <= 0) return;
         int w = Math.max(1, Math.round(width)), h = Math.max(1, Math.round(height));
-        if (backdrop == null || backdrop.getWidth() != w || backdrop.getHeight() != h) {
-            if (backdrop != null) backdrop.recycle();
-            backdrop = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        if (forest == null && cachedForest != null) forest = cachedForest;
+        boolean resized = backdrop == null || backdrop.getWidth() != w || backdrop.getHeight() != h;
+        if (resized || (forest != null && !hasForest)) {
+            if (resized) {
+                if (backdrop != null) backdrop.recycle();
+                backdrop = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                scale = width / 540; worldBottom = height / (2 * scale);
+                pool.resize(worldBottom, width / context.getResources().getDisplayMetrics().density / 540 * 1.35f);
+            }
             Canvas background = new Canvas(backdrop);
             paint.setColor(0xffffffff);
             if (forest != null) {
+                hasForest = true;
                 float crop = Math.max(width / forest.getWidth(), height / forest.getHeight());
                 float cw = width / crop, ch = height / crop;
                 source.set(Math.round((forest.getWidth() - cw) / 2), Math.round((forest.getHeight() - ch) / 2),
                         Math.round((forest.getWidth() + cw) / 2), Math.round((forest.getHeight() + ch) / 2));
                 destination.set(0, 0, w, h); background.drawBitmap(forest, source, destination, paint);
-            } else background.drawColor(0xff173833);
-            scale = width / 540; worldBottom = height / (2 * scale);
-            pool.resize(worldBottom, width / context.getResources().getDisplayMetrics().density / 540 * 1.35f);
+            } else { hasForest = false; background.drawColor(0xff173833); }
         }
         float time = (elapsed + (running && animated ? SystemClock.uptimeMillis() - started : 0)) / 1000f;
         if (running) time = (float)Math.floor(time * 30) / 30;
@@ -131,6 +167,16 @@ final class DrawerWaterfallPreview implements Runnable {
             }
         }
         paint.setXfermode(null); paint.setColor(0xffffffff);
+    }
+
+    private static synchronized Bitmap[] sharedSprites() {
+        if (cachedSprites == null) {
+            cachedSprites = new Bitmap[] {
+                sprite(132, 228, 42, 188, 244, 88, 222, 250, 138),
+                sprite(218, 172, 38, 242, 212, 88, 250, 232, 142)
+            };
+        }
+        return cachedSprites;
     }
 
     private static Bitmap sprite(int ro, int go, int bo, int rm, int gm, int bm, int rc, int gc, int bc) {
