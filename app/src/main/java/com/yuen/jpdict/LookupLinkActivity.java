@@ -62,41 +62,6 @@ public final class LookupLinkActivity extends Activity {
                     externalLookupPending = false; pageInFront = false;
                     forwardSearch(getIntent());
                 }
-            } else if (FloatingSearchRoutes.ACTION_HOST_OPEN_PAGE.equals(intent.getAction())) {
-                if (!hostVisible || isFinishing()) return;
-                if (intent.getBooleanExtra(FloatingSearchRoutes.EXTRA_RESTORE_SEARCH, false)) {
-                    showingSearch = true;
-                    configureTransparentHost();
-                }
-                pageInFront = true;
-                boolean privateMode = intent.getBooleanExtra(
-                        FloatingSearchRoutes.EXTRA_PRIVATE_MODE, false);
-                Intent hostIntent = getIntent();
-                if (hostIntent != null) {
-                    if (privateMode) {
-                        hostIntent.removeExtra(FloatingService.EXTRA_SEARCH_QUERY);
-                    } else {
-                        hostIntent.putExtra(FloatingService.EXTRA_SEARCH_QUERY,
-                                intent.getStringExtra(FloatingSearchRoutes.EXTRA_RETURN_QUERY));
-                    }
-                    setIntent(hostIntent);
-                }
-                Intent page = FloatingSearchRoutes.pageIntent(LookupLinkActivity.this,
-                        intent.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE),
-                        intent.getStringExtra(FloatingSearchRoutes.EXTRA_RETURN_QUERY),
-                        intent.getBooleanExtra(FloatingSearchRoutes.EXTRA_RESTORE_SEARCH, false),
-                        false,
-                        privateMode,
-                        true);
-                if (page == null) { pageInFront = false; forwardSearch(getIntent()); return; }
-                page.putExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST,
-                                intent.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST))
-                        .putExtra(FloatingService.EXTRA_HOST_SESSION, hostSession);
-                try { startActivity(page, FloatingSearchRoutes.noAnimOpts(LookupLinkActivity.this)); FloatingSearchRoutes.noAnim(LookupLinkActivity.this); }
-                catch (RuntimeException error) {
-                    pageInFront = false; forwardSearch(getIntent());
-                    Toast.makeText(LookupLinkActivity.this, "无法打开指定页面", Toast.LENGTH_SHORT).show();
-                }
             }
         }
     };
@@ -233,7 +198,12 @@ public final class LookupLinkActivity extends Activity {
         pageInFront = true;
         try { r.run(); } catch (RuntimeException e) { pageInFront = false; throw e; }
     }
-    @Override protected void onActivityResult(int q, int r, Intent d) { super.onActivityResult(q, r, d); FloatingService.deliverOverlayResult(hostSession, q, r, d); }
+    void syncSearchMode() {
+        if (showingSearch) return;
+        showingSearch = true;
+        configureTransparentHost();
+    }
+    @Override protected void onActivityResult(int q, int r, Intent d) { super.onActivityResult(q, r, d); FloatingService.deliverOverlayResult(hostSession, this, q, r, d); }
 
     @Override protected void onDestroy() {
         if (activeHost != null && activeHost.get() == this) activeHost = null;
@@ -284,7 +254,6 @@ public final class LookupLinkActivity extends Activity {
         IntentFilter filter = new IntentFilter(FloatingService.ACTION_LOOKUP_HOST_FINISH);
         filter.addAction(FloatingService.ACTION_LOOKUP_HOST_SEARCH);
         filter.addAction(FloatingService.ACTION_LOOKUP_HOST_EXTERNAL);
-        filter.addAction(FloatingSearchRoutes.ACTION_HOST_OPEN_PAGE);
         try {
             ContextCompat.registerReceiver(this, finishReceiver, filter,
                     ContextCompat.RECEIVER_NOT_EXPORTED);

@@ -47,6 +47,7 @@ final class DictionaryBrowseDialog {
         dialog.show();
         loadPage();
     }
+    void dismiss() { dialog.dismiss(); }
     private void reset() {
         if (ticket != null) ticket.cancel(); clearEntry(); results.removeAllViews();
         previous.setEnabled(false); next.setEnabled(false);

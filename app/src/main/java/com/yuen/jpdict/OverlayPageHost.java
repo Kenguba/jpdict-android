@@ -46,6 +46,7 @@ final class OverlayPageHost {
         return FloatingSearchRoutes.PAGE_BUBBLE_SETTINGS.equals(route)
                 || FloatingSearchRoutes.PAGE_SETTINGS.equals(route)
                 || FloatingSearchRoutes.PAGE_DRAWER_MODE.equals(route)
+                || FloatingSearchRoutes.PAGE_DICTIONARIES.equals(route)
                 || isFiles(route);
     }
 
@@ -158,6 +159,12 @@ final class OverlayPageHost {
         }
         if (FloatingSearchRoutes.PAGE_DRAWER_MODE.equals(route)) {
             return new DrawerModePage(themed, pageRoot(themed, "侧边栏模式", false, 48), h::experienceDrawer);
+        }
+        if (FloatingSearchRoutes.PAGE_DICTIONARIES.equals(route)) {
+            return new DictionaryPage(themed, pageRoot(themed, "词库管理", false, 44), saved, new DictionaryPage.Host() {
+                @Override public Activity activity() { return h.activity(); }
+                @Override public void launch(Runnable run) { LookupLinkActivity a = h.activity(); if (a != null) a.launchForResult(run); }
+            });
         }
         if (isFiles(route)) {
             String id = saved != null ? saved.getString(FloatingSearchRoutes.EXTRA_FILE_ID, "")

@@ -15,6 +15,8 @@ import java.util.concurrent.Future;
 /** A process-owned operation; dismissing or recreating its Activity does not cancel I/O. */
 final class DictionaryOperation {
     interface Continuation { void proceed(DictionaryActivity page); }
+    interface PageContinuation { void proceed(DictionaryPage page); }
+    private interface Next { boolean accept(Activity a, DictionaryPage p); }
     private static DictionaryOperation instance;
     static synchronized DictionaryOperation get(Context context) {
         if (instance == null) instance = new DictionaryOperation(context.getApplicationContext());
@@ -38,8 +40,9 @@ final class DictionaryOperation {
     private volatile long done, total;
     private volatile boolean complete;
     private Exception failure;
-    private Continuation continuation;
+    private Next continuation;
     private WeakReference<Activity> owner = new WeakReference<>(null);
+    private WeakReference<DictionaryPage> pageOwner = new WeakReference<>(null);
     private AlertDialog dialog;
     private LinearLayout panel;
     private TextView detail, button;
@@ -57,12 +60,25 @@ final class DictionaryOperation {
     boolean running() { return hasTask() && !complete; }
     boolean hasTask() { return generation > 0 && !released; }
     boolean start(Activity activity, DictionaryRepository repository, DictionaryRepository.Work task, DictionaryRepository.Complete callback) {
-        return start(activity, repository, task, callback, null);
+        return startTask(activity, null, repository, task, callback, null);
     }
     boolean start(Activity activity, DictionaryRepository repository, DictionaryRepository.Work task, DictionaryRepository.Complete callback, Continuation next) {
+        return startTask(activity, null, repository, task, callback, next == null ? null : (a, p) -> {
+            if (!(a instanceof DictionaryActivity)) return false;
+            continuation = null; dismiss(); next.proceed((DictionaryActivity)a); return true;
+        });
+    }
+    boolean start(Activity activity, DictionaryPage page, DictionaryRepository repository, DictionaryRepository.Work task, DictionaryRepository.Complete callback, PageContinuation next) {
+        return startTask(activity, page, repository, task, callback, next == null ? null : (a, p) -> {
+            if (p == null) return false;
+            continuation = null; dismiss(); next.proceed(p); return true;
+        });
+    }
+    private boolean startTask(Activity activity, DictionaryPage page, DictionaryRepository repository, DictionaryRepository.Work task, DictionaryRepository.Complete callback, Next next) {
         if (running()) { show(activity); return false; }
         dismiss();
-        owner = new WeakReference<>(activity); complete = false; failure = null; background = false; released = false;
+        owner = new WeakReference<>(activity); pageOwner = new WeakReference<>(page);
+        complete = false; failure = null; background = false; released = false;
         continuation = next; message = "准备中…"; done = total = lastUpdate = 0; int request = ++generation;
         show(activity);
         Intent service = new Intent(context, DictionaryOperationService.class);
@@ -73,26 +89,26 @@ final class DictionaryOperation {
             if (error != null) { continuation = null; }
             message = error == null ? (continuation == null ? "操作完成" : "扫描完成，点按继续选择词库") : "操作失败";
             updateViews(); callback.done(error);
-            Activity foreground = owner.get();
-            if (foreground instanceof DictionaryActivity) continueIn((DictionaryActivity)foreground);
+            continueIn(owner.get(), pageOwner.get());
         });
         if (work == null) { complete = true; failure = new java.io.IOException("操作队列已满，请稍后重试"); }
         return true;
     }
-    void attach(Activity activity) {
-        owner = new WeakReference<>(activity);
-        if (activity instanceof DictionaryActivity && continueIn((DictionaryActivity)activity)) { return; }
+    void attach(Activity activity, DictionaryPage page) {
+        owner = new WeakReference<>(activity); pageOwner = new WeakReference<>(page);
+        if (continueIn(activity, page)) { return; }
         if (hasTask() && !background) show(activity);
     }
-    void detach(Activity activity) {
-        if (owner.get() != activity) return;
-        owner.clear();
+    void detach(DictionaryPage page, boolean finishing) {
+        if (pageOwner.get() != page) return;
+        owner.clear(); pageOwner.clear();
+        if (!finishing) { dismissDialog(); return; }
         if (hasTask()) { background = true; dismissDialog(); showBubble(); }
     }
-    void background(Activity activity) {
-        if (owner.get() != activity) return;
+    void background(DictionaryPage page) {
+        if (pageOwner.get() != page) return;
         if (hasTask() && dialog != null) minimize();
-        owner.clear(); // Restoration over another app must use an overlay window.
+        owner.clear(); pageOwner.clear(); // Restoration over another app must use an overlay window.
     }
     void configurationChanged() {
         if (bubbleParams != null) { clampBubble(); if (bubble != null) windows.updateViewLayout(bubble, bubbleParams); }
@@ -107,16 +123,16 @@ final class DictionaryOperation {
         main.removeCallbacks(update); main.post(update);
     }
     boolean requiresActivity() { return complete && failure == null && continuation != null && hasTask(); }
-    private boolean continueIn(DictionaryActivity page) {
-        if (!requiresActivity() || owner.get() != page || page.isFinishing() || page.isDestroyed()) return false;
-        Continuation next = continuation; continuation = null; dismiss(); next.proceed(page); return true;
+    private boolean continueIn(Activity activity, DictionaryPage page) {
+        return requiresActivity() && owner.get() == activity && activity != null
+                && !activity.isFinishing() && !activity.isDestroyed() && continuation.accept(activity, page);
     }
     String notificationText() { if (requiresActivity()) return "扫描完成，点按继续选择词库"; return complete ? (failure == null ? "词库操作完成，点按查看" : "词库操作失败，点按查看") : message; }
     void restore() {
         if (!hasTask()) return;
         Activity activity = owner.get();
         if (requiresActivity()) {
-            if (activity instanceof DictionaryActivity && continueIn((DictionaryActivity)activity)) return;
+            if (continueIn(activity, pageOwner.get())) return;
             // Selection UI belongs to a foreground library page. Only an explicit
             // bubble/notification tap brings that page forward; completion never does.
             context.startActivity(new Intent(context, DictionaryActivity.class).putExtra("show_dictionary_progress", true)

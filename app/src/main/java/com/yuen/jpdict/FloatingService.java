@@ -77,6 +77,9 @@ public class FloatingService extends Service {
     private View searchPanel;
     private final OverlayPageHost overlayHost = new OverlayPageHost();
     private OverlayPageHost.Snapshot pendingOverlayRestore;
+    private String pendingResultSession;
+    private int pendingResultReq, pendingResultCode;
+    private Intent pendingResultData;
     private WindowManager.LayoutParams searchPanelLp;
     private boolean searchPanelHosted;
     private String activeHostSession = "";
@@ -572,10 +575,7 @@ public class FloatingService extends Service {
             registerSearchBackCallback();
             bringBubbleToFront();
             DictionaryOperation.overlayAdded(this);
-            rebindOverlayIfNeeded();
-            if (pendingOverlayRestore != null && openOverlay(null, null, pendingOverlayRestore)) {
-                pendingOverlayRestore = null;
-            }
+            flushPendingOverlay(LookupLinkActivity.active(activeHostSession));
             if (searchKeyboardRequested) {
                 searchKeyboardRequested = false;
                 root.post(() -> {
@@ -1722,10 +1722,19 @@ public class FloatingService extends Service {
     private void openDictionaryPage() {
         boolean restore = lookupOverlayReturnToSearch;
         boolean privacy = lookupPrivateMode;
-        if (restore) {
+        LookupLinkActivity host = restore && lookupOverlayHosted ? LookupLinkActivity.active(activeHostSession) : null;
+        if (restore && (host != null || (searchPanel != null && !searchPanelHosted))) {
             removeLookupOverlay(false);
             lookupOverlayHosted = false;
             lookupOverlayReturnToSearch = false;
+            if (host != null) {
+                host.syncSearchMode();
+                if (searchPanel == null && Settings.canDrawOverlays(this)) {
+                    searchPanelHosted = true;
+                    showSearchPanel(host.getWindow().getDecorView().getWindowToken());
+                }
+                if (searchPanel != null) searchPanel.setVisibility(View.VISIBLE);
+            }
             openSearchPage(FloatingSearchRoutes.PAGE_DICTIONARIES, privacy);
         } else {
             lookupOverlayReturnToSearch = false;
@@ -1898,7 +1907,7 @@ public class FloatingService extends Service {
         searchPanelLp = null;
         searchPanelHosted = false;
         if (finishHost) {
-            pendingOverlayRestore = null;
+            clearPendingOverlay();
             searchKeyboardRequested = false;
             if (searchPrivateMode) currentSearchQuery = "";
             searchPrivateMode = false;
@@ -1949,19 +1958,7 @@ public class FloatingService extends Service {
     private final OverlayPageHost.Host overlayCallbacks = new OverlayPageHost.Host() {
         @Override public LookupLinkActivity activity() { return LookupLinkActivity.active(activeHostSession); }
         @Override public void openRoute(String route) {
-            if (OverlayPageHost.supports(route)) { openOverlay(route, null); return; }
-            LookupLinkActivity act = LookupLinkActivity.active(activeHostSession);
-            if (act == null) { openSearchPage(route, searchPrivateMode); return; }
-            Intent page = FloatingSearchRoutes.pageIntent(act, route,
-                    searchPrivateMode ? "" : currentSearchQuery, true, true, searchPrivateMode, true);
-            if (page == null) { safeToast("无法打开指定页面"); return; }
-            page.putExtra(EXTRA_HOST_SESSION, activeHostSession);
-            try {
-                act.launchForResult(() -> {
-                    act.startActivity(page, FloatingSearchRoutes.noAnimOpts(act));
-                    FloatingSearchRoutes.noAnim(act);
-                });
-            } catch (RuntimeException error) { safeToast("无法打开指定页面"); }
+            if (!openOverlay(route, null)) safeToast("无法打开指定页面");
         }
         @Override public void experienceDrawer() {
             overlayHost.clear(); onOverlayClosed();
@@ -2020,9 +2017,35 @@ public class FloatingService extends Service {
         }
     }
 
-    static void deliverOverlayResult(String s, int q, int r, Intent d) {
+    private void clearPendingOverlay() {
+        pendingOverlayRestore = null; pendingResultSession = null; pendingResultData = null;
+    }
+
+    private void flushPendingOverlay(LookupLinkActivity live) {
+        rebindOverlayIfNeeded();
+        if (pendingOverlayRestore != null && openOverlay(null, null, pendingOverlayRestore)) {
+            pendingOverlayRestore = null;
+        }
+        if (pendingResultSession != null && pendingResultSession.equals(activeHostSession)
+                && live != null && overlayHost.hasPage() && overlayHost.sameHost(live)) {
+            int q = pendingResultReq, r = pendingResultCode; Intent d = pendingResultData;
+            pendingResultSession = null; pendingResultData = null;
+            overlayHost.onResult(q, r, d);
+        }
+    }
+
+    static void deliverOverlayResult(String s, LookupLinkActivity act, int q, int r, Intent d) {
         FloatingService sv = active;
-        if (sv != null && s != null && s.equals(sv.activeHostSession)) sv.overlayHost.onResult(q, r, d);
+        if (sv == null || s == null || !s.equals(sv.activeHostSession) || act == null) return;
+        android.os.IBinder token = act.getWindow().getDecorView().getWindowToken();
+        if (sv.searchPanel != null && sv.searchPanelLp != null && token != null && sv.searchPanelLp.token == token) {
+            sv.flushPendingOverlay(act);
+            if (sv.overlayHost.hasPage() && sv.overlayHost.sameHost(act)) {
+                sv.overlayHost.onResult(q, r, d);
+                return;
+            }
+        }
+        sv.pendingResultSession = s; sv.pendingResultReq = q; sv.pendingResultCode = r; sv.pendingResultData = d;
     }
 
     static boolean dispatchDirect(Intent i) {
@@ -2111,12 +2134,9 @@ public class FloatingService extends Service {
             mountSearchPanel(token);
             if (searchPanel != null) {
                 if (recreated) {
-                    rebindOverlayIfNeeded();
-                    if (pendingOverlayRestore != null && openOverlay(null, null, pendingOverlayRestore)) {
-                        pendingOverlayRestore = null;
-                    }
+                    flushPendingOverlay(LookupLinkActivity.active(activeHostSession));
                 } else {
-                    pendingOverlayRestore = null;
+                    clearPendingOverlay();
                     if (overlayHost.hasPage()) { overlayHost.clear(); setSearchFocusable(false); }
                 }
                 View v = searchPanel;
@@ -2173,7 +2193,7 @@ public class FloatingService extends Service {
         }
 
         if (intent != null && ACTION_LOOKUP_DISMISS.equals(intent.getAction())) {
-            pendingOverlayRestore = null;
+            clearPendingOverlay();
             overlayHost.clear(true);
             removeSearchPanel(false);
             removeLookupOverlay(true);
