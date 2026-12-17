@@ -29,11 +29,7 @@ abstract class FloatingSearchPageActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         pageSessionReceiver = FloatingSearchRoutes.pageSessionReceiver(this);
         FloatingSearchRoutes.registerPageSessionReceiver(this, pageSessionReceiver);
-        if (Build.VERSION.SDK_INT >= 34) {
-            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0);
-            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0);
-        }
-        PerfProbe.e2(this);
+        FloatingSearchRoutes.noAnim(this);
         if (Build.VERSION.SDK_INT >= 33) {
             pageBack = Build.VERSION.SDK_INT >= 34 ? swipeBack() : this::onBackPressed;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, pageBack);
@@ -73,10 +69,9 @@ abstract class FloatingSearchPageActivity extends Activity {
     }
 
     boolean beginFinish() { if (finishing) return false; finishing = true; return true; }
-    View pageRoot() { return root; }
     @android.annotation.SuppressLint("NewApi") private OnBackInvokedCallback swipeBack() {
         return new OnBackAnimationCallback() {
-            @Override public void onBackStarted(BackEvent e) { PerfProbe.swipeStart(FloatingSearchPageActivity.this, e.getSwipeEdge()); if (root != null && root.getTranslationX() != 0) root.animate().cancel(); }
+            @Override public void onBackStarted(BackEvent e) { if (root != null && root.getTranslationX() != 0) root.animate().cancel(); }
             @Override public void onBackProgressed(BackEvent e) {
                 if (root == null || finishing) return;
                 float p = Math.max(0, Math.min(1, e.getProgress()));
@@ -95,7 +90,6 @@ abstract class FloatingSearchPageActivity extends Activity {
     @Override public void setContentView(View view) {
         super.setContentView(view);
         root = view;
-        notifySearchAfterFirstFrame(view);
         if (Build.VERSION.SDK_INT < 30) return;
         int left = view.getPaddingLeft(), top = view.getPaddingTop();
         int right = view.getPaddingRight(), bottom = view.getPaddingBottom();
@@ -110,32 +104,12 @@ abstract class FloatingSearchPageActivity extends Activity {
         view.requestApplyInsets();
     }
 
-    private void notifySearchAfterFirstFrame(View view) {
-        Intent route = getIntent();
-        String req = route == null ? null : route.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST);
-        if (req == null || req.isEmpty()) return;
-        FloatingSearchRoutes.afterFrameCommit(view, () -> {
-            Intent c = getIntent();
-            if (isFinishing() || isDestroyed() || c == null || !req.equals(c.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST))) return;
-            Intent shown = new Intent(this, FloatingService.class).setAction(FloatingSearchRoutes.ACTION_PAGE_READY)
-                    .putExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST, req);
-            if (c.hasExtra(FloatingService.EXTRA_HOST_SESSION)) shown.putExtra(FloatingService.EXTRA_HOST_SESSION, c.getStringExtra(FloatingService.EXTRA_HOST_SESSION));
-            if (!FloatingService.dispatchDirect(shown)) FloatingSearchRoutes.startService(this, shown);
-        });
-    }
-
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
         FloatingSearchRoutes.onPageBackground(this);
     }
 
-    @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); PerfProbe.pageFocus(this, focused, root); }
-    @Override public void onEnterAnimationComplete() { super.onEnterAnimationComplete(); PerfProbe.e2EnterAnimDone(this); }
-    @Override protected void onPause() { PerfProbe.pageEvent("PAGE_PAUSE", this); super.onPause(); }
-    @Override protected void onStop() { PerfProbe.pageEvent("PAGE_STOP", this); super.onStop(); }
-
     @Override protected void onDestroy() {
-        PerfProbe.pageEvent("PAGE_DESTROY", this);
         if (root != null) root.animate().cancel();
         if (Build.VERSION.SDK_INT >= 33 && pageBack != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(pageBack);

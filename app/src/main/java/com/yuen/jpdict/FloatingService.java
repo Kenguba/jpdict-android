@@ -1666,13 +1666,13 @@ public class FloatingService extends Service {
         if (FloatingSearchRoutes.pageIntent(this, page, "", false, false, false, false) == null) {
             safeToast("无法打开指定页面"); return;
         }
-        PerfProbe.e1(this, page, searchPanelHosted);
         if (searchPanel != null && searchPanelHosted) {
             String query = privateMode ? "" : currentSearchQuery;
             searchKeyboardRequested = false;
             pendingSearchPageRequest = java.util.UUID.randomUUID().toString();
             pendingSearchPageHostSession = activeHostSession;
             rootSearchForLookup();
+            searchPanel.setVisibility(View.INVISIBLE);
             Intent open = new Intent(FloatingSearchRoutes.ACTION_HOST_OPEN_PAGE)
                     .setPackage(getPackageName())
                     .putExtra(EXTRA_HOST_SESSION, activeHostSession)
@@ -1687,16 +1687,18 @@ public class FloatingService extends Service {
                 pendingSearchPageRequest = java.util.UUID.randomUUID().toString();
                 pendingSearchPageHostSession = "";
                 rootSearchForLookup();
+                searchPanel.setVisibility(View.INVISIBLE);
             }
             Intent open = FloatingSearchRoutes.pageIntent(this, page,
                     privateMode ? "" : currentSearchQuery,
                     searchPanel != null, false, privateMode, false)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     .putExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST, pendingSearchPageRequest);
-            try { startActivity(open); }
+            try { startActivity(open, FloatingSearchRoutes.noAnimOpts(this)); }
             catch (RuntimeException error) {
                 pendingSearchPageRequest = "";
                 pendingSearchPageHostSession = "";
+                if (searchPanel != null) searchPanel.setVisibility(View.VISIBLE);
                 if (searchPanel instanceof FloatingSearchView) ((FloatingSearchView)searchPanel).resumeAfterLookup();
                 safeToast("无法打开设置页面");
             }
@@ -1986,7 +1988,7 @@ public class FloatingService extends Service {
                 && pendingSearchPageRequest.equals(intent.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST))
                 && (pendingSearchPageHostSession.isEmpty()
                     || pendingSearchPageHostSession.equals(intent.getStringExtra(EXTRA_HOST_SESSION)))) {
-            if (searchPanel != null) { searchPanel.setVisibility(View.INVISIBLE); PerfProbe.e3(searchPanel); }
+            if (searchPanel != null) searchPanel.setVisibility(View.INVISIBLE);
         }
 
         if (intent != null && ACTION_SHOW_SEARCH.equals(intent.getAction())) {
@@ -2012,10 +2014,8 @@ public class FloatingService extends Service {
             if (searchPanel != null) {
                 View v = searchPanel;
                 v.setVisibility(View.VISIBLE);
-                PerfProbe.t3(v, direct);
-                FloatingSearchRoutes.afterFrameCommit(v, PerfProbe::t4);
                 int g = ++resumeGen;
-                Runnable res = () -> { if (g == resumeGen && v == searchPanel && v instanceof FloatingSearchView) { ((FloatingSearchView)v).resumeAfterLookup(); PerfProbe.t5(direct); } };
+                Runnable res = () -> { if (g == resumeGen && v == searchPanel && v instanceof FloatingSearchView) ((FloatingSearchView)v).resumeAfterLookup(); };
                 if (direct) main.postDelayed(res, 200); else res.run();
             }
             String restoredQuery = intent.getStringExtra(EXTRA_SEARCH_QUERY);

@@ -1,13 +1,13 @@
 package com.yuen.jpdict;
 
 import android.app.Activity;
+import android.app.ActivityOptions;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
-import android.view.View;
-import android.view.ViewTreeObserver;
+import android.os.Bundle;
 
 import androidx.core.content.ContextCompat;
 
@@ -85,15 +85,15 @@ final class FloatingSearchRoutes {
                     .putExtra(EXTRA_PAGE_REQUEST, current.getStringExtra(EXTRA_PAGE_REQUEST));
         }
         try {
-            if (PAGE_DRAWER_MODE.equals(page)) activity.startActivityForResult(next, REQUEST_DRAWER_MODE);
-            else activity.startActivity(next);
-            activity.overridePendingTransition(0, 0);
+            Bundle opts = noAnimOpts(activity);
+            if (PAGE_DRAWER_MODE.equals(page)) activity.startActivityForResult(next, REQUEST_DRAWER_MODE, opts);
+            else activity.startActivity(next, opts);
+            noAnim(activity);
         } catch (RuntimeException error) { pageError(activity); }
     }
 
     static void finishPage(Activity a) {
         if (a instanceof FloatingSearchPageActivity && !((FloatingSearchPageActivity)a).beginFinish()) return;
-        PerfProbe.t1(a, a instanceof FloatingSearchPageActivity ? ((FloatingSearchPageActivity)a).pageRoot() : null);
         Intent s = a.getIntent();
         if (s != null && !s.getBooleanExtra(EXTRA_RETURN_TO_SETTINGS, false) && s.getBooleanExtra(EXTRA_RESTORE_SEARCH, false)) {
             boolean priv = s.getBooleanExtra(EXTRA_PRIVATE_MODE, false);
@@ -108,26 +108,25 @@ final class FloatingSearchRoutes {
             if (!FloatingService.dispatchDirect(search)) startService(a, search);
         }
         a.finish();
-        a.overridePendingTransition(0, 0);
-        PerfProbe.t2(a);
+        noAnim(a);
     }
 
-    static void afterFrameCommit(View v, Runnable r) {
-        v.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-            @Override public boolean onPreDraw() {
-                ViewTreeObserver o = v.getViewTreeObserver(); o.removeOnPreDrawListener(this);
-                if (Build.VERSION.SDK_INT >= 29 && v.isHardwareAccelerated()) o.registerFrameCommitCallback(r);
-                else v.postOnAnimation(r);
-                return true;
-            }
-        });
+    static void noAnim(Activity a) {
+        if (Build.VERSION.SDK_INT >= 34) {
+            a.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_OPEN, R.anim.no_anim, R.anim.no_anim);
+            a.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, R.anim.no_anim, R.anim.no_anim);
+        } else a.overridePendingTransition(0, 0);
+    }
+
+    static Bundle noAnimOpts(Context c) {
+        return ActivityOptions.makeCustomAnimation(c, R.anim.no_anim, R.anim.no_anim).toBundle();
     }
 
     static void experienceDrawer(Activity activity) {
         if (!android.provider.Settings.canDrawOverlays(activity)) { pageError(activity); return; }
         Intent source = activity.getIntent();
         if (activity instanceof DrawerModeSettingsActivity && source.getBooleanExtra(EXTRA_RETURN_TO_SETTINGS, false)) {
-            activity.setResult(Activity.RESULT_OK); activity.finish(); activity.overridePendingTransition(0, 0); return;
+            activity.setResult(Activity.RESULT_OK); activity.finish(); noAnim(activity); return;
         }
         if (source.hasExtra(EXTRA_EXPERIENCE)) return;
         String request = java.util.UUID.randomUUID().toString();
@@ -186,7 +185,7 @@ final class FloatingSearchRoutes {
                     if (request == null || !request.equals(intent.getStringExtra(EXTRA_EXPERIENCE))) return;
                     route.removeExtra(EXTRA_EXPERIENCE);
                     if (intent.getBooleanExtra("success", false)) {
-                        activity.finish(); activity.overridePendingTransition(0, 0);
+                        activity.finish(); noAnim(activity);
                     } else pageError(activity);
                     return;
                 }
