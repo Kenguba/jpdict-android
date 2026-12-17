@@ -90,7 +90,7 @@ public final class LookupLinkActivity extends Activity {
                 page.putExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST,
                                 intent.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST))
                         .putExtra(FloatingService.EXTRA_HOST_SESSION, hostSession);
-                try { startActivity(page); overridePendingTransition(0, 0); }
+                try { startActivity(page); overridePendingTransition(0, 0); PerfProbe.e1HostStart(LookupLinkActivity.this, intent.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE)); }
                 catch (RuntimeException error) {
                     pageInFront = false; forwardSearch(getIntent());
                     Toast.makeText(LookupLinkActivity.this, "无法打开指定页面", Toast.LENGTH_SHORT).show();
@@ -172,10 +172,12 @@ public final class LookupLinkActivity extends Activity {
         registerSystemBack();
         forwardPendingWhenVisible();
         markHostAction("HOST_RESUMED:" + currentMode);
+        PerfProbe.hostEvent("HOST_RESUME", this, getWindow().getDecorView().hasWindowFocus());
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        PerfProbe.hostEvent("HOST_FOCUS", this, focused);
         if (focused) forwardPendingWhenVisible();
     }
 
@@ -198,8 +200,14 @@ public final class LookupLinkActivity extends Activity {
         }
     }
 
+    @Override protected void onPause() {
+        PerfProbe.hostEvent("HOST_PAUSE", this, false);
+        super.onPause();
+    }
+
     @Override protected void onStop() {
         hostVisible = false;
+        PerfProbe.hostEvent("HOST_STOP", this, false);
         super.onStop();
     }
 

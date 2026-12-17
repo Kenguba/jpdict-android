@@ -93,6 +93,7 @@ final class FloatingSearchRoutes {
 
     static void finishPage(Activity a) {
         if (a instanceof FloatingSearchPageActivity && !((FloatingSearchPageActivity)a).beginFinish()) return;
+        PerfProbe.t1(a, a instanceof FloatingSearchPageActivity ? ((FloatingSearchPageActivity)a).pageRoot() : null);
         Intent s = a.getIntent();
         if (s != null && !s.getBooleanExtra(EXTRA_RETURN_TO_SETTINGS, false) && s.getBooleanExtra(EXTRA_RESTORE_SEARCH, false)) {
             boolean priv = s.getBooleanExtra(EXTRA_PRIVATE_MODE, false);
@@ -108,6 +109,7 @@ final class FloatingSearchRoutes {
         }
         a.finish();
         a.overridePendingTransition(0, 0);
+        PerfProbe.t2(a);
     }
 
     static void afterFrameCommit(View v, Runnable r) {

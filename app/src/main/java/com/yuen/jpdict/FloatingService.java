@@ -1666,6 +1666,7 @@ public class FloatingService extends Service {
         if (FloatingSearchRoutes.pageIntent(this, page, "", false, false, false, false) == null) {
             safeToast("无法打开指定页面"); return;
         }
+        PerfProbe.e1(this, page, searchPanelHosted);
         if (searchPanel != null && searchPanelHosted) {
             String query = privateMode ? "" : currentSearchQuery;
             searchKeyboardRequested = false;
@@ -1985,7 +1986,7 @@ public class FloatingService extends Service {
                 && pendingSearchPageRequest.equals(intent.getStringExtra(FloatingSearchRoutes.EXTRA_PAGE_REQUEST))
                 && (pendingSearchPageHostSession.isEmpty()
                     || pendingSearchPageHostSession.equals(intent.getStringExtra(EXTRA_HOST_SESSION)))) {
-            if (searchPanel != null) searchPanel.setVisibility(View.INVISIBLE);
+            if (searchPanel != null) { searchPanel.setVisibility(View.INVISIBLE); PerfProbe.e3(searchPanel); }
         }
 
         if (intent != null && ACTION_SHOW_SEARCH.equals(intent.getAction())) {
@@ -2011,8 +2012,10 @@ public class FloatingService extends Service {
             if (searchPanel != null) {
                 View v = searchPanel;
                 v.setVisibility(View.VISIBLE);
+                PerfProbe.t3(v, direct);
+                FloatingSearchRoutes.afterFrameCommit(v, PerfProbe::t4);
                 int g = ++resumeGen;
-                Runnable res = () -> { if (g == resumeGen && v == searchPanel && v instanceof FloatingSearchView) ((FloatingSearchView)v).resumeAfterLookup(); };
+                Runnable res = () -> { if (g == resumeGen && v == searchPanel && v instanceof FloatingSearchView) { ((FloatingSearchView)v).resumeAfterLookup(); PerfProbe.t5(direct); } };
                 if (direct) main.postDelayed(res, 200); else res.run();
             }
             String restoredQuery = intent.getStringExtra(EXTRA_SEARCH_QUERY);

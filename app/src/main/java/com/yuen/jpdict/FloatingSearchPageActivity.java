@@ -33,6 +33,7 @@ abstract class FloatingSearchPageActivity extends Activity {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0);
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0);
         }
+        PerfProbe.e2(this);
         if (Build.VERSION.SDK_INT >= 33) {
             pageBack = Build.VERSION.SDK_INT >= 34 ? swipeBack() : this::onBackPressed;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, pageBack);
@@ -72,9 +73,10 @@ abstract class FloatingSearchPageActivity extends Activity {
     }
 
     boolean beginFinish() { if (finishing) return false; finishing = true; return true; }
+    View pageRoot() { return root; }
     @android.annotation.SuppressLint("NewApi") private OnBackInvokedCallback swipeBack() {
         return new OnBackAnimationCallback() {
-            @Override public void onBackStarted(BackEvent e) { if (root != null && root.getTranslationX() != 0) root.animate().cancel(); }
+            @Override public void onBackStarted(BackEvent e) { PerfProbe.swipeStart(FloatingSearchPageActivity.this, e.getSwipeEdge()); if (root != null && root.getTranslationX() != 0) root.animate().cancel(); }
             @Override public void onBackProgressed(BackEvent e) {
                 if (root == null || finishing) return;
                 float p = Math.max(0, Math.min(1, e.getProgress()));
@@ -127,7 +129,13 @@ abstract class FloatingSearchPageActivity extends Activity {
         FloatingSearchRoutes.onPageBackground(this);
     }
 
+    @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); PerfProbe.pageFocus(this, focused, root); }
+    @Override public void onEnterAnimationComplete() { super.onEnterAnimationComplete(); PerfProbe.e2EnterAnimDone(this); }
+    @Override protected void onPause() { PerfProbe.pageEvent("PAGE_PAUSE", this); super.onPause(); }
+    @Override protected void onStop() { PerfProbe.pageEvent("PAGE_STOP", this); super.onStop(); }
+
     @Override protected void onDestroy() {
+        PerfProbe.pageEvent("PAGE_DESTROY", this);
         if (root != null) root.animate().cancel();
         if (Build.VERSION.SDK_INT >= 33 && pageBack != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(pageBack);
