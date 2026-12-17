@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Toast;
+import java.lang.ref.WeakReference;
 
 import androidx.core.content.ContextCompat;
 
@@ -27,6 +28,7 @@ import androidx.core.content.ContextCompat;
  */
 public final class LookupLinkActivity extends Activity {
     private static final String STATE_SHOWING_SEARCH = "showing_search";
+    private static WeakReference<LookupLinkActivity> activeHost;
     private android.window.OnBackInvokedCallback backCallback;
     private boolean finishReceiverRegistered;
     private String currentMode = FloatingService.LOOKUP_MODE_FULLSCREEN;
@@ -145,6 +147,7 @@ public final class LookupLinkActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         hostVisible = true;
+        activeHost = new WeakReference<>(this);
     }
 
     @Override public void onAttachedToWindow() {
@@ -221,7 +224,15 @@ public final class LookupLinkActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    static LookupLinkActivity active(String s) {
+        LookupLinkActivity a = activeHost == null ? null : activeHost.get();
+        return a != null && a.hostVisible && !a.isFinishing() && !a.isDestroyed() && a.hostSession.equals(s) ? a : null;
+    }
+    void launchForResult(Runnable r) { pageInFront = true; r.run(); }
+    @Override protected void onActivityResult(int q, int r, Intent d) { super.onActivityResult(q, r, d); FloatingService.deliverOverlayResult(hostSession, q, r, d); }
+
     @Override protected void onDestroy() {
+        if (activeHost != null && activeHost.get() == this) activeHost = null;
         clearSystemBack();
         if (finishReceiverRegistered) {
             try {

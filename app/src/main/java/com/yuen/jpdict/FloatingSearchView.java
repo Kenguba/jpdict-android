@@ -872,7 +872,10 @@ final class FloatingSearchView extends FrameLayout {
         actionButton.setEnabled(hasText || !state.isPrivateMode());
     }
 
+    private OverlayPageHost overlay;
+    void setOverlay(OverlayPageHost h) { overlay = h; }
     void handleBack() {
+        if (overlay != null && overlay.handleBack()) return;
         if (state.getMenu() == FloatingSearchState.Menu.NONE && !state.isKeyboardVisible()
                 && !state.isDrawerOpen() && drawerMotion.progress() > 0) {
             setDrawerOpen(false);

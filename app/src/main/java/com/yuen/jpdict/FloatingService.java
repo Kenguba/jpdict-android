@@ -74,6 +74,7 @@ public class FloatingService extends Service {
     private static FloatingService active;
     private int resumeGen;
     private View searchPanel;
+    private final OverlayPageHost overlayHost = new OverlayPageHost();
     private WindowManager.LayoutParams searchPanelLp;
     private boolean searchPanelHosted;
     private String activeHostSession = "";
@@ -548,6 +549,7 @@ public class FloatingService extends Service {
         }
         lp.softInputMode = searchSoftInputAdjustment() |
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN;
+        root.setOverlay(overlayHost);
         searchPanel = root;
         searchPanelLp = lp;
         if (searchKeyboardRequested) root.prefillClipboardOnFocus();
@@ -619,6 +621,7 @@ public class FloatingService extends Service {
 
     private void setSearchFocusable(boolean editing) {
         if (searchPanel == null || searchPanelLp == null || wm == null) return;
+        if (overlayHost.hasPage()) editing = true;
         boolean focused = (searchPanelLp.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0;
         if (focused == editing) return;
         if (editing) searchPanelLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
@@ -1666,6 +1669,7 @@ public class FloatingService extends Service {
         if (FloatingSearchRoutes.pageIntent(this, page, "", false, false, false, false) == null) {
             safeToast("无法打开指定页面"); return;
         }
+        if (openOverlay(page, null)) return;
         if (searchPanel != null && searchPanelHosted) {
             String query = privateMode ? "" : currentSearchQuery;
             searchKeyboardRequested = false;
@@ -1831,10 +1835,9 @@ public class FloatingService extends Service {
                 android.window.OnBackInvokedDispatcher dispatcher = owner.findOnBackInvokedDispatcher();
                 if (dispatcher == null) return;
                 clearSearchBackCallback();
-                android.window.OnBackInvokedCallback callback = () -> {
-                    markAction("SEARCH_SYSTEM_GESTURE_BACK");
-                    handleSearchBack();
-                };
+                Runnable onBack = () -> { markAction("SEARCH_SYSTEM_GESTURE_BACK"); handleSearchBack(); };
+                android.window.OnBackInvokedCallback callback = Build.VERSION.SDK_INT >= 34
+                        ? FloatingSearchPageActivity.swipeBack(overlayHost::topView, onBack) : onBack::run;
                 dispatcher.registerOnBackInvokedCallback(
                         android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback);
                 searchBackDispatcher = dispatcher;
@@ -1865,6 +1868,7 @@ public class FloatingService extends Service {
         pendingSearchPageRequest = "";
         pendingSearchPageHostSession = "";
         boolean hosted = searchPanelHosted;
+        overlayHost.clear();
         clearSearchBackCallback();
 
         if (searchPanel != null && wm != null) {
@@ -1915,7 +1919,8 @@ public class FloatingService extends Service {
             int visibility = searchPanel.getVisibility();
             String pageRequest = pendingSearchPageRequest;
             String pageHostSession = pendingSearchPageHostSession;
-            String experience = pendingDrawerExperience;
+            String experience = pendingDrawerExperience, overlayRoute = overlayHost.topRoute();
+            Bundle overlayState = overlayHost.saveTopState();
             removeSearchPanel(false);
             searchPanelHosted = hosted;
             showSearchPanel(token);
@@ -1924,8 +1929,30 @@ public class FloatingService extends Service {
             pendingDrawerExperience = experience;
             if (paused || visibility != View.VISIBLE || !pageRequest.isEmpty()) rootSearchForLookup();
             if (searchPanel != null) searchPanel.setVisibility(visibility);
+            if (overlayRoute != null) openOverlay(overlayRoute, overlayState);
             openDrawerWhenReady();
         }
+    }
+
+    private boolean openOverlay(String page, Bundle saved) {
+        if (!(searchPanel instanceof FloatingSearchView) || !searchPanelHosted || !OverlayPageHost.supports(page)) return false;
+        LookupLinkActivity host = LookupLinkActivity.active(activeHostSession);
+        if (host == null) return false;
+        searchKeyboardRequested = false; rootSearchForLookup();
+        if (overlayHost.open((FloatingSearchView) searchPanel, host, page, saved, this::onOverlayClosed)) { setSearchFocusable(true); return true; }
+        ((FloatingSearchView) searchPanel).resumeAfterLookup();
+        return false;
+    }
+
+    private void onOverlayClosed() {
+        if (searchPanel != null) try { ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(searchPanel.getWindowToken(), 0); } catch (Exception ignored) {}
+        setSearchFocusable(false);
+        if (searchPanel instanceof FloatingSearchView) ((FloatingSearchView) searchPanel).resumeAfterLookup();
+    }
+
+    static void deliverOverlayResult(String s, int q, int r, Intent d) {
+        FloatingService sv = active;
+        if (sv != null && s != null && s.equals(sv.activeHostSession)) sv.overlayHost.onResult(q, r, d);
     }
 
     static boolean dispatchDirect(Intent i) {
@@ -2012,6 +2039,7 @@ public class FloatingService extends Service {
             lookupPrivateMode = false;
             mountSearchPanel(token);
             if (searchPanel != null) {
+                if (overlayHost.hasPage()) { overlayHost.clear(); setSearchFocusable(false); }
                 View v = searchPanel;
                 v.setVisibility(View.VISIBLE);
                 int g = ++resumeGen;

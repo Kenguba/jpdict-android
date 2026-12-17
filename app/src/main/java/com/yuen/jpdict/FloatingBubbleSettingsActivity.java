@@ -1,5 +1,6 @@
 package com.yuen.jpdict;
 
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.widget.LinearLayout;
@@ -13,24 +14,9 @@ public final class FloatingBubbleSettingsActivity extends FloatingSearchPageActi
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout root = createPage("悬浮按钮", false, 44);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(false);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setClipToPadding(false);
-        scroll.setPadding(0, 0, 0, 0);
-        Bundle draftState = state == null ? null : state.getBundle("bubble_draft");
-        FloatingBubbleAppearance.Config initial = draftState == null
-                ? FloatingBubbleAppearance.load(this) : FloatingBubbleAppearance.fromBundle(draftState);
-        settingsView = new FloatingBubbleSettingsView(this, initial, config -> {
+        settingsView = mount(root, this, state == null ? null : state.getBundle("bubble_draft"), config -> {
             if (previewing) FloatingBubbleAppearance.preview(this, this, config);
         }, () -> BubbleImagePickerActivity.launch(this), () -> BubbleSvgPickerActivity.launch(this));
-        settingsView.restoreEditorState(draftState);
-        root.addView(settingsView.stickyHeader(), new LinearLayout.LayoutParams(-1, -2));
-        scroll.addView(settingsView, new ScrollView.LayoutParams(-1, -2));
-        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> settingsView.onPageScrolled(y));
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
         setContentView(root);
     }
 
@@ -51,22 +37,33 @@ public final class FloatingBubbleSettingsActivity extends FloatingSearchPageActi
         super.onSaveInstanceState(state);
     }
 
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == BubbleImagePickerActivity.REQUEST_PICK_IMAGE
-                && resultCode == RESULT_OK && data != null && settingsView != null) {
-            settingsView.setDraftImage(data.getStringExtra(BubbleImagePickerActivity.EXTRA_IMAGE_NAME));
+    static FloatingBubbleSettingsView mount(LinearLayout root, Context c, Bundle draft,
+            FloatingBubbleSettingsView.PreviewListener preview, Runnable pickImage, Runnable pickSvg) {
+        ScrollView scroll = new ScrollView(c);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
+        FloatingBubbleAppearance.Config init = draft == null ? FloatingBubbleAppearance.load(c) : FloatingBubbleAppearance.fromBundle(draft);
+        FloatingBubbleSettingsView view = new FloatingBubbleSettingsView(c, init, preview, pickImage, pickSvg);
+        view.restoreEditorState(draft);
+        root.addView(view.stickyHeader(), new LinearLayout.LayoutParams(-1, -2));
+        scroll.addView(view, new ScrollView.LayoutParams(-1, -2));
+        scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> view.onPageScrolled(y));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        return view;
+    }
+
+    static void deliverResult(Context c, FloatingBubbleSettingsView v, int req, int res, Intent d) {
+        if (res != RESULT_OK || d == null || v == null) return;
+        if (req == BubbleImagePickerActivity.REQUEST_PICK_IMAGE) v.setDraftImage(d.getStringExtra(BubbleImagePickerActivity.EXTRA_IMAGE_NAME));
+        else if (req == BubbleSvgPickerActivity.REQUEST_PICK_SVG) {
+            try { v.setDraftSvg(d.getStringExtra(BubbleSvgPickerActivity.EXTRA_SVG_SOURCE), d.getStringExtra(BubbleSvgPickerActivity.EXTRA_SVG_NAME)); }
+            catch (IllegalArgumentException invalid) { android.widget.Toast.makeText(c, "SVG 图标无效，已保留原样式", android.widget.Toast.LENGTH_LONG).show(); }
         }
-        if (requestCode == BubbleSvgPickerActivity.REQUEST_PICK_SVG
-                && resultCode == RESULT_OK && data != null && settingsView != null) {
-            try {
-                settingsView.setDraftSvg(data.getStringExtra(BubbleSvgPickerActivity.EXTRA_SVG_SOURCE),
-                        data.getStringExtra(BubbleSvgPickerActivity.EXTRA_SVG_NAME));
-            } catch (IllegalArgumentException invalid) {
-                android.widget.Toast.makeText(this, "SVG 图标无效，已保留原样式",
-                        android.widget.Toast.LENGTH_LONG).show();
-            }
-        }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        deliverResult(this, settingsView, req, res, data);
     }
 
     @Override protected void onDestroy() {

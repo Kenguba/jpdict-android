@@ -2,6 +2,7 @@ package com.yuen.jpdict;
 
 import android.app.Activity;
 import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Build;
@@ -31,7 +32,7 @@ abstract class FloatingSearchPageActivity extends Activity {
         FloatingSearchRoutes.registerPageSessionReceiver(this, pageSessionReceiver);
         FloatingSearchRoutes.noAnim(this);
         if (Build.VERSION.SDK_INT >= 33) {
-            pageBack = Build.VERSION.SDK_INT >= 34 ? swipeBack() : this::onBackPressed;
+            pageBack = Build.VERSION.SDK_INT >= 34 ? swipeBack(() -> finishing ? null : root, this::onBackPressed) : this::onBackPressed;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, pageBack);
         }
     }
@@ -40,69 +41,67 @@ abstract class FloatingSearchPageActivity extends Activity {
     }
     protected final LinearLayout createPage(String title, boolean close, int toolbarHeightDp) {
         AppTheme.window(this, AppTheme.PAGE);
-        LinearLayout root = new LinearLayout(this);
+        return createPageRoot(this, title, close, toolbarHeightDp, this::onBackPressed);
+    }
+
+    static LinearLayout createPageRoot(Context c, String title, boolean close, int toolbarHeightDp, Runnable onBack) {
+        float d = c.getResources().getDisplayMetrics().density;
+        LinearLayout root = new LinearLayout(c);
         root.setOrientation(LinearLayout.VERTICAL);
         AppTheme.background(root, AppTheme.PAGE);
-        LinearLayout toolbar = new LinearLayout(this);
+        LinearLayout toolbar = new LinearLayout(c);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(pageDp(6), 0, pageDp(16), 0);
-        SearchIconView back = new SearchIconView(this,
-                close ? SearchIconView.Kind.CLOSE : SearchIconView.Kind.BACK);
-        back.setPadding(pageDp(11), pageDp(11), pageDp(11), pageDp(11));
+        toolbar.setPadding(Math.round(6 * d), 0, Math.round(16 * d), 0);
+        SearchIconView back = new SearchIconView(c, close ? SearchIconView.Kind.CLOSE : SearchIconView.Kind.BACK);
+        int p11 = Math.round(11 * d), p44 = Math.round(44 * d);
+        back.setPadding(p11, p11, p11, p11);
         back.setContentDescription(close ? "关闭设置" : "返回");
-        back.setOnClickListener(v -> onBackPressed());
-        toolbar.addView(back, new LinearLayout.LayoutParams(pageDp(44), pageDp(44)));
-        TextView label = new TextView(this);
+        back.setOnClickListener(v -> onBack.run());
+        toolbar.addView(back, new LinearLayout.LayoutParams(p44, p44));
+        TextView label = new TextView(c);
         label.setText(title);
         AppTheme.text(label, AppTheme.INK);
         label.setTextSize(17);
         label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         label.setIncludeFontPadding(false);
-        label.setPadding(pageDp(6), 0, 0, 0);
+        label.setPadding(Math.round(6 * d), 0, 0, 0);
         toolbar.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-        root.addView(toolbar, new LinearLayout.LayoutParams(-1, pageDp(toolbarHeightDp)));
+        root.addView(toolbar, new LinearLayout.LayoutParams(-1, Math.round(toolbarHeightDp * d)));
         return root;
     }
 
-    private int pageDp(float value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
     boolean beginFinish() { if (finishing) return false; finishing = true; return true; }
-    @android.annotation.SuppressLint("NewApi") private OnBackInvokedCallback swipeBack() {
+    interface ViewTarget { View get(); }
+    @android.annotation.SuppressLint("NewApi")
+    static OnBackInvokedCallback swipeBack(ViewTarget target, Runnable onBack) {
         return new OnBackAnimationCallback() {
-            @Override public void onBackStarted(BackEvent e) { if (root != null && root.getTranslationX() != 0) root.animate().cancel(); }
+            @Override public void onBackStarted(BackEvent e) { View v = target.get(); if (v != null && v.getTranslationX() != 0) v.animate().cancel(); }
             @Override public void onBackProgressed(BackEvent e) {
-                if (root == null || finishing) return;
-                float p = Math.max(0, Math.min(1, e.getProgress()));
-                root.setTranslationX((e.getSwipeEdge() == BackEvent.EDGE_RIGHT ? -0.12f : 0.12f) * root.getWidth() * p);
+                View v = target.get(); if (v == null) return;
+                v.setTranslationX((e.getSwipeEdge() == BackEvent.EDGE_RIGHT ? -0.12f : 0.12f) * v.getWidth() * Math.max(0, Math.min(1, e.getProgress())));
             }
-            @Override public void onBackCancelled() { resetSwipe(); }
-            @Override public void onBackInvoked() { onBackPressed(); if (!isFinishing() && !finishing) resetSwipe(); }
+            @Override public void onBackCancelled() { resetSwipe(target.get()); }
+            @Override public void onBackInvoked() { View v = target.get(); onBack.run(); if (v != null && v == target.get()) resetSwipe(v); }
         };
     }
 
-    private void resetSwipe() {
-        if (root == null || root.getTranslationX() == 0) return;
-        root.animate().translationX(0).setDuration(180).setInterpolator(new PathInterpolator(0.2f, 0, 0, 1)).start();
+    static void resetSwipe(View v) {
+        if (v == null || v.getTranslationX() == 0) return;
+        v.animate().translationX(0).setDuration(180).setInterpolator(new PathInterpolator(0.2f, 0, 0, 1)).start();
     }
 
-    @Override public void setContentView(View view) {
-        super.setContentView(view);
-        root = view;
+    static void applyPageInsets(View view) {
         if (Build.VERSION.SDK_INT < 30) return;
-        int left = view.getPaddingLeft(), top = view.getPaddingTop();
-        int right = view.getPaddingRight(), bottom = view.getPaddingBottom();
+        int l = view.getPaddingLeft(), t = view.getPaddingTop(), r = view.getPaddingRight(), b = view.getPaddingBottom();
         view.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
-            v.setPadding(left + bars.left, top + bars.top, right + bars.right,
-                    bottom + Math.max(bars.bottom, keyboard));
+            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(l + bars.left, t + bars.top, r + bars.right, b + Math.max(bars.bottom, insets.getInsets(WindowInsets.Type.ime()).bottom));
             return WindowInsets.CONSUMED;
         });
         view.requestApplyInsets();
     }
+
+    @Override public void setContentView(View view) { super.setContentView(view); root = view; applyPageInsets(view); }
 
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
