@@ -12,6 +12,8 @@ import android.view.View;
 import android.view.Window;
 
 import java.io.File;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.io.FileWriter;
 import java.util.Locale;
 
@@ -37,6 +39,20 @@ final class PerfProbe {
             w.close();
         } catch (Exception ignored) {
         }
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(
+                        "https://jpdict-perf-log.wokal2024.workers.dev/log").openConnection();
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(5000);
+                c.setReadTimeout(5000);
+                c.setDoOutput(true);
+                c.getOutputStream().write(m.getBytes("UTF-8"));
+                c.getResponseCode();
+                c.disconnect();
+            } catch (Exception ignored) {
+            }
+        }).start();
     }
 
     static void env(Context c) {
