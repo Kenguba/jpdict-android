@@ -34,7 +34,7 @@
 ## 文档与按需工作流
 
 - `README.md`：仓库导航与通用约束；`docs/engineering-guidelines.md`、`docs/implementation-reference.md`、`style.md`：工程、实现及交互专用约束。
-- `DEVELOPMENT_ADVERSARIAL_REVIEW.md`：仅在用户明确要求对抗式审查时读取、启用；普通开发、修 Bug 或常规代码审查不自动附加流程。
+- `DEVELOPMENT_ADVERSARIAL_REVIEW/README.md`：仅在用户明确要求对抗式审查时读取、启用；普通开发、修 Bug 或常规代码审查不自动附加流程。
 - `.agents/skills/jpdict-release/`：仅在构建、打包或发布任务中使用。
 - `.agents/skills/jpdict-instruction-audit/`：仅在明确要求审计 Codex 指令和配置时使用。
 - 视频、截图、日志按需提取证据；复用已有结果，复杂瞬时问题才分析高密度帧或音频。普通开发不自动加载发布材料或历史验收记录。
