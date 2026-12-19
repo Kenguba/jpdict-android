@@ -2,7 +2,7 @@
 
 本仓差异(由原本仓差异台账按条目分配,单仓独立维护不参与跨仓覆盖同步):
 
-| `CF-UI-01` | `shareStyle` 令牌代码化与策略风格包 | `未实现` | 仅有 `shareStyle/readme.md` 文档，`差异化风格.md` 空白；代码仍用旧 `AppTheme.java` | 阶段二需评估轻量化代码化，严守体积红线 |
+| `CF-UI-01` | `shareStyle` 令牌代码化与策略风格包 | `未实现` | 仅有 `规范/统一风格style/README.md` 文档，`diff_差异化风格.md` 空白；代码仍用旧 `AppTheme.java` | 阶段二需评估轻量化代码化，严守体积红线 |
 | `CF-UI-02` | 弹窗圆角动态取设备屏幕圆角 | `未实现` | `AppTheme.dialog()` 当前固定 `24dp` | 阶段二补 API 31+ 动态取屏角、低版本回退 `rdDlg` |
 | `CF-UX-01` | 全应用滚动时不显示滚动条 | `已实现` | `DrawerModeSettingsActivity.java` 等处 `ScrollView` / `HorizontalScrollView` 显式关闭滚动条 | — |
 | `CF-UX-02` | 触控热区下限与底部安全留白 | `部分实现` | 常规控件 `44~52dp`，无独立手势热区配置与统一底部安全留白断言 | 阶段二统一 `tp48` 与底部安全区口径 |
