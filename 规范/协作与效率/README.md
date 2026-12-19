@@ -1,6 +1,6 @@
 # 多 Agent 协作与效率评估（按需）
 
-> 触发：派子 Agent、多 Agent 并行或做效率评估时读取。全文自根 [`AGENTS.md`](../AGENTS.md) 的「Agent 协作」指针按需加载。
+> 触发：派子 Agent、多 Agent 并行或做效率评估时读取。全文自根 [`AGENTS.md`](../../AGENTS.md) 的「Agent 协作」指针按需加载。
 
 ## 1 角色
 
