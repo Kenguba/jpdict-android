@@ -1,5 +1,7 @@
 # 多 Agent 协作与效率评估（按需）
 
+> 只对规范/目录,代码不禁|触发:多Agent/派子/效率评估|禁读:单Agent|上游:AGENTS|配对:无diff|下游:无
+
 > 触发：派子 Agent、多 Agent 并行或做效率评估时读取。全文自根 [`AGENTS.md`](../../AGENTS.md) 的「Agent 协作」指针按需加载。
 
 ## 1 角色

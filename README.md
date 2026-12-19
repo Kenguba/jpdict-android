@@ -13,6 +13,7 @@
 | [`规范/通用前端/README.md`](规范/通用前端/README.md) | 移动端布局、弹窗、交互、手势 | 同名 `diff_`（`diff_踩坑清单`：无） | 非移动端 UI 禁读 |
 | [`规范/性能优化/README.md`](规范/性能优化/README.md) | 动画、卡顿、占位、缓存 | `stack_界面.md` + `diff_性能优化.md` | 纯文档禁读 |
 | [`规范/设计模型/README.md`](规范/设计模型/README.md) | 策略/插件/组件抽取 | `diff_设计模型.md` | 一次性小改禁读 |
+| [`规范/网盘同步/README.md`](规范/网盘同步/README.md) | 同步/网盘/限流/待同步 | `diff`：无 | 非同步禁读 |
 
 ## 二、按需入口与目录分层
 
@@ -21,7 +22,7 @@
 | [`style.md`](style.md) | 本仓 UI 视觉/深色语义与 `docs/style/` 细则 | 非 UI 禁读 |
 | [`docs/README.md`](docs/README.md) | 架构、35/30 MiB、当前实现、历史验证 | 按专题查，禁通读 |
 | [`app/README.md`](app/README.md) / [`scripts/README.md`](scripts/README.md) / [`tests/README.md`](tests/README.md) / [`signing/README.md`](signing/README.md) | 对应模块开发与 CI | 未涉模块禁读 |
-| [`文档/README.md`](文档/README.md) | 通用文档与科普手册（含 `网盘同步.md`） | 未命中禁读 |
+| [`文档/README.md`](文档/README.md) | 通用文档与科普手册 | 未命中禁读 |
 | [`规范/协作与效率/README.md`](规范/协作与效率/README.md) | 派子 Agent / 多 Agent 效率评估（`diff`：无） | 单 Agent 禁读 |
 | [`DEVELOPMENT_ADVERSARIAL_REVIEW.md`](DEVELOPMENT_ADVERSARIAL_REVIEW.md) | 仅明确要求“对抗式审查” | 普通开发禁读 |
 | [`.agents/skills/jpdict-release/SKILL.md`](.agents/skills/jpdict-release/SKILL.md) / [`jpdict-instruction-audit`](.agents/skills/jpdict-instruction-audit/SKILL.md) | 仅发布或只读指令审计 | 普通开发禁读 |
