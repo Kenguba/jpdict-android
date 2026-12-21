@@ -7,7 +7,6 @@
 ## 本层底线
 
 - 测试只验证 [`app/`](../app/) 的核心逻辑，不碰用户数据与密钥；改实现先让对应测试跑红再改，改完回归全套（口径见根 [`AGENTS.md`](../AGENTS.md)）。
-- 历史基线与已验证口径查 [`docs/verification-history.md`](../docs/verification-history.md)，不凭记忆报结果。
 
 ## 按需索引
 
