@@ -8,7 +8,9 @@
 
 格式研究资料：
 
-- [writemdict 原作者的文件格式分析](https://github.com/zhansliu/writemdict/blob/master/fileformat.md)：读取格式描述，没有复制第三方引擎或加密实现；v2 索引解码由本项目按格式说明独立实现。
+- [writemdict 原作者的文件格式分析](https://github.com/zhansliu/writemdict/blob/master/fileformat.md)
+
+  读取格式描述，没有复制第三方引擎或加密实现；v2 索引解码由本项目按格式说明独立实现。
 - [RIPEMD-128 原作者的数学说明](https://homes.esat.kuleuven.be/~bosselae/ripemd/rmd128.txt)与[官方测试向量](https://homes.esat.kuleuven.be/~bosselae/ripemd160.html)：仅按数学算法独立实现校验和派生密钥，不使用参考 C 实现，不用于应用安全。
 - [Linux 内核社区 LZO 字节流说明](https://docs.kernel.org/staging/lzo.html)：仅按字节语法独立实现 LZO1X v0，不使用内核解压代码。
 - [mdictlib 作者对 v1 字段差异的记录](https://docs.rs/crate/mdictlib/0.2.2/source/CHANGELOG.md)：确认四个 u32 字段、原始 Key 元数据、一字节摘要长度及无摘要结束符；未采用其解析实现。
