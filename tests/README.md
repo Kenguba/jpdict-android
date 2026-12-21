@@ -6,10 +6,9 @@
 
 ## 本层底线
 
-- 测试只验证 [`app/`](../app/) 的核心逻辑，不碰用户数据与密钥；改实现先让对应测试跑红再改，改完回归全套（口径见根 [`AGENTS.md`](../AGENTS.md)）。
+- 测试只验证 主模块 `app/` 的核心逻辑，不碰用户数据与密钥；改实现先让对应测试跑红再改，改完回归全套（口径见根 [`AGENTS.md`](../AGENTS.md)）。
 
 ## 按需索引
 
 - `DictionaryRemoteClientTest.java`、`DictionaryResultCacheTest.java`、`DictionarySchedulerTest.java`、`MdictReaderTest.java` — 四个测试类
 - `vectors/` — 测试向量
-- 配套运行脚本在根 [`scripts/`](../scripts/)（`test-*.sh`）

@@ -12,4 +12,4 @@
 ## 按需索引
 
 - `allocate-build-version.py` — 构建版本号分配
-- `test-mdict.sh`、`test-ocr-gesture-rules.sh`、`test-floating-bubble-config.sh`、`test-floating-search-state.sh`、`test-drawer-motion.sh` — 按功能命名的回归校验，对应单元测试在根 [`tests/`](../tests/)
+- `test-mdict.sh`、`test-ocr-gesture-rules.sh`、`test-floating-bubble-config.sh`、`test-floating-search-state.sh`、`test-drawer-motion.sh` — 按功能命名的回归校验
