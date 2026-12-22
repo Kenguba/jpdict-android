@@ -6,7 +6,7 @@ jpdict 的 Android 应用模块：原生 Java 源码与资源都在这里（`src
 
 ## 本层底线
 
-- 只写原生 Android Java，不引入 Flutter Runtime 或形式化无收益抽象（全仓红线见根 [`README.md`](../README.md)，细则见 [`规范/仓库规矩/README.md`](../规范/仓库规矩/README.md)）。
+- 只写原生 Android Java，不引入 Flutter Runtime 或形式化无收益抽象（全仓红线见根 [`README.md`](../README.md)）。
 - 改界面视觉、颜色、手势与交互前先读根目录 [`style.md`](../style.md)。
 - 体积硬约束：Git 跟踪自有文件总量 ≤ 35 MiB、每个正式发布 APK ≤ 30 MiB（根 README 硬红线）。
 
