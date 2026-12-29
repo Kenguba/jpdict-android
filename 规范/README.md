@@ -8,6 +8,7 @@
 | 仓库规矩、长期开发细则、预算、自动发版 | [`仓库规矩/README.md`](仓库规矩/README.md) | 通用 | Android / Java | 配套 `diff_仓库规矩.md` | 改仓必读 | 向下 | `规范/仓库规矩/README.md`（成对读完即停） |
 | 多 Agent、派子 Agent、效率评估 | [`协作与效率/README.md`](协作与效率/README.md) | 通用 | 跨技术栈 | 七仓同步（`diff`：无） | 多 Agent 必读 | 向下 | `规范/协作与效率/README.md`（单 Agent 禁读） |
 | 删代码、资源清理、减量 | [`安全删除代码量/README.md`](安全删除代码量/README.md) | 通用 | Android / Java | 配套 `stack_安卓.md` | 删改必读 | 向下 | `规范/安全删除代码量/README.md`（非删禁读） |
+| 全仓审查优化、进行性能优化、执行性能优化 | [`全仓审查优化/README.md`](全仓审查优化/README.md) | 通用 | Android | +`stack_安卓`（`diff`：无） | 触发句必读 | 向下 | `规范/全仓审查优化/README.md`（单点小改禁读） |
 | 性能、动画、卡顿、占位、缓存 | [`性能优化/README.md`](性能优化/README.md) | 通用 | Android / UI | 配套 `stack_界面.md` + `diff_性能优化.md` | 改性能必读 | 向下 | `规范/性能优化/README.md`（纯文档禁读） |
 | 风格令牌、颜色、间距、输入框、多语言 | [`统一风格style/README.md`](统一风格style/README.md) | 通用 | Android UI | 含 4 份子表 + `diff_多语言风格.md`（`diff_差异化风格`：无） | 改 UI 必读 | 向下 | `规范/统一风格style/README.md`（非 UI 禁读） |
 | 网盘同步、限流、七镜像 | [`网盘同步/README.md`](网盘同步/README.md) | 通用 | 跨技术栈 | 七仓同步（`diff`：无） | 同步必读 | 向下 | `规范/网盘同步/README.md`（非同步禁读） |
